@@ -197,7 +197,7 @@ function nextRecurrence(date,rule,original){const freq=rule.FREQ;const interval=
 }
 function setWeekday(date,weekday){const next=new Date(date);const diff=weekday-next.getDay();next.setDate(next.getDate()+((diff>=0?diff:diff+7)));return next;}
 // Bump on each deploy — shown in Settings so we can tell which build a device is running
-const APP_VERSION="2026.10.27f";
+const APP_VERSION="2026.11.30a";
 // Drops the service worker + its cached files (not localStorage data) and reloads fresh from the network
 async function forceUpdate(){
   try{if(navigator.serviceWorker){const regs=await navigator.serviceWorker.getRegistrations();await Promise.all(regs.map(r=>r.unregister()));}
@@ -520,7 +520,7 @@ function DayView({sel,setSel,events,onEv,onAdd}){
 
 // ═════════════════ EVENT MODAL ═══════════════════════════════════════
 function EventModal({event,sel,defaultHour=9,onClose,onSave,onDelete}){
-  const t=useT(),s=useS(),isEdit=!!event;
+  const t=useT(),s=useS(),isEdit=!!event&&!event._draft;
   const members=useM();
   const[title,setTitle]=useState(event?.title||""),[hour,setHour]=useState(String(event?.hour??defaultHour)),[minute,setMinute]=useState(String(event?.minute||0)),[category,setCat]=useState(event?.category||"personal"),[location,setLoc]=useState(event?.location||"");
   const[assignedTo,setAssignedTo]=useState(event?.assignedTo||null);
@@ -542,7 +542,8 @@ function EventModal({event,sel,defaultHour=9,onClose,onSave,onDelete}){
   const exportICS=()=>{const ev=event||{id:mkId(),title,date:dkey(sel),hour:allDay?0:parseInt(hour),minute:allDay?0:parseInt(minute),duration:allDay?24:calcDur(),category,location};const blob=new Blob([eventToICS(ev)],{type:"text/calendar"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=`${(ev.title||"event").replace(/[^a-z0-9]/gi,"_")}.ics`;a.click();URL.revokeObjectURL(url);};
   return<div style={s.overlay} onClick={onClose}><div style={s.modal} onClick={e=>e.stopPropagation()}>
     <div style={{fontSize:20,fontWeight:800,marginBottom:6,color:t.text}}>{isEdit?event.synced?"Event Details":"Edit Event":"New Event"}</div>
-    <div style={{fontSize:12,color:t.sub,marginBottom:20}}>{DAYS_F[sel.getDay()]}, {MO[sel.getMonth()]} {sel.getDate()}</div>
+    <div style={{fontSize:12,color:t.sub,marginBottom:event?._draft?10:20}}>{DAYS_F[sel.getDay()]}, {MO[sel.getMonth()]} {sel.getDate()}</div>
+    {event?._draft&&<div style={{padding:"8px 12px",borderRadius:10,background:t.acDim,color:t.accent,fontSize:12,marginBottom:16}}>🎤 From voice — check the details, then tap <b>Add Event</b>.</div>}
     {event?.synced?<div>
       <div style={{fontSize:16,fontWeight:600,color:t.text,marginBottom:8}}>{event.title}</div>
       <div style={{fontSize:13,color:t.sub,marginBottom:4}}>{event.duration===24&&event.hour===0?"All day":`${fmtT(event.hour,event.minute)} – ${fmtT(Math.floor(event.hour+event.duration),0)}`}</div>
@@ -648,7 +649,7 @@ function GroceryList({items,setItems}){
     </div>
   </div>;
 }
-function Meals({meals,setMeals,recipes,setRecipes,grocery,setGrocery,geminiKey,geminiModel}){
+function Meals({meals,setMeals,recipes,setRecipes,grocery,setGrocery,geminiKey,geminiModel,onFindRecipe,onOpenRecipe}){
   const t=useT(),s=useS();
   const today=new Date();
   const[editDay,setEditDay]=useState(null);
@@ -739,6 +740,7 @@ function Meals({meals,setMeals,recipes,setRecipes,grocery,setGrocery,geminiKey,g
     </div></div>}
     <div style={{borderTop:`1px solid ${t.bdr}`,marginTop:10,paddingTop:10}}>
       {recipes.length>0&&<button onClick={suggestDinners} style={{width:"100%",padding:"8px 0",borderRadius:10,border:`1px dashed ${t.accent}`,background:t.acDim,color:t.accent,fontSize:11,fontWeight:700,cursor:"pointer",fontFamily:FF,marginBottom:8}}>🎲 Suggest Dinners</button>}
+      {onFindRecipe&&<button onClick={onFindRecipe} style={{width:"100%",padding:"8px 0",borderRadius:10,border:`1px solid ${t.accent}`,background:t.acDim,color:t.accent,fontSize:11,fontWeight:700,cursor:"pointer",fontFamily:FF,marginBottom:8}}>🔍 Find a recipe online</button>}
       <button onClick={()=>setShowRecipes(!showRecipes)} style={{width:"100%",display:"flex",alignItems:"center",justifyContent:"space-between",background:"none",border:"none",cursor:"pointer",padding:"4px 0",marginBottom:showRecipes?10:0}}>
         <span style={{fontSize:10,fontWeight:700,textTransform:"uppercase",letterSpacing:2,color:t.accent}}>Recipes{recipes.length>0?` (${recipes.length})`:""}</span>
         <span style={{color:t.dim,fontSize:10}}>{showRecipes?"▲":"▼"}</span>
@@ -746,8 +748,8 @@ function Meals({meals,setMeals,recipes,setRecipes,grocery,setGrocery,geminiKey,g
       {showRecipes&&<div>
         {recipes.map(r=><div key={r.id} style={{...s.crd,marginBottom:8}}>
           <div style={{display:"flex",alignItems:"center",gap:8}}>
-            <div style={{flex:1,minWidth:0}}>
-              <div style={{fontSize:13,fontWeight:600,color:t.text}}>{r.name}</div>
+            <div style={{flex:1,minWidth:0,cursor:r.steps?.length&&onOpenRecipe?"pointer":"default"}} onClick={()=>r.steps?.length&&onOpenRecipe&&onOpenRecipe(r)}>
+              <div style={{fontSize:13,fontWeight:600,color:t.text}}>{r.name}{r.steps?.length?<span style={{color:t.accent,fontSize:11,fontWeight:700}}> · Cook ›</span>:null}</div>
               <div style={{fontSize:10,color:t.dim,marginTop:2,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{r.ingredients.slice(0,3).join(" · ")}{r.ingredients.length>3?` +${r.ingredients.length-3} more`:""}</div>
             </div>
             <button onClick={()=>pushToGrocery(r)} style={{padding:"5px 10px",borderRadius:8,border:"none",background:pushed===r.id?t.success:t.acDim,color:pushed===r.id?"#fff":t.accent,fontSize:10,fontWeight:700,cursor:"pointer",fontFamily:FF,whiteSpace:"nowrap",flexShrink:0,transition:"background 0.2s"}}>{pushed===r.id?`✓ Added!`:"→ Grocery"}</button>
@@ -1300,7 +1302,7 @@ function Screensaver({onTap,wx,loc,forecast,customPhotos,ssCollections,ssSleepEn
 }
 
 // ═════════════════ VOICE ASSISTANT ══════════════════════════════════
-function VoiceAssistant({events,todos,geminiKey,geminiModel,onClose,onSaveEvent,onAddTodo,onAddGrocery}){
+function VoiceAssistant({events,todos,geminiKey,geminiModel,onClose,onProposeEvent,onAddTodo,onAddGrocery,onFindRecipe}){
   const t=useT(),s=useS();
   const[phase,setPhase]=useState("idle");
   const[transcript,setTranscript]=useState("");
@@ -1310,6 +1312,7 @@ function VoiceAssistant({events,todos,geminiKey,geminiModel,onClose,onSaveEvent,
   const[textInput,setTextInput]=useState("");
   const recognitionRef=useRef(null);
   const lastMsgRef=useRef("");
+  const handedOffRef=useRef(false);
   const today=new Date();
   const upcoming=(events||[]).filter(e=>e.date>=dkey(today)).sort((a,b)=>a.date===b.date?a.hour-b.hour:a.date.localeCompare(b.date)).slice(0,10);
   const buildSysPrompt=()=>{
@@ -1317,7 +1320,7 @@ function VoiceAssistant({events,todos,geminiKey,geminiModel,onClose,onSaveEvent,
     const timeStr=fmtT(today.getHours(),today.getMinutes());
     const upStr=upcoming.length?upcoming.map(e=>`- ${e.title} on ${e.date} at ${fmtT(e.hour,e.minute||0)}`).join("\n"):"None scheduled";
     const tdStr=(todos||[]).filter(i=>!i.done).slice(0,10).map(i=>`- ${i.text}`).join("\n")||"None";
-    return`You are a voice assistant built into Homelight, a family calendar app. Responses are spoken aloud — keep them under 40 words and conversational.\n\nToday is ${todayStr}. Current time: ${timeStr}.\n\nUpcoming events:\n${upStr}\n\nPending tasks:\n${tdStr}\n\nCRITICAL RULES:\n- When asked to add an event, task, or grocery item — DO IT IMMEDIATELY. Never ask for more information. Use the details given and make reasonable assumptions for anything missing.\n- Always include the ACTION line at the end of your response when adding something.\n- Use today's date (${dkey(today)}) if no date is given. Use 1 hour duration if not specified. Use "personal" category if not specified.\n\nACTION format (append on its own line, no markdown, no code block):\nTo add event: ACTION:{"type":"add_event","title":"...","date":"YYYY-MM-DD","hour":14,"minute":0,"duration":1,"category":"personal"}\nTo add task: ACTION:{"type":"add_todo","text":"..."}\nTo add grocery: ACTION:{"type":"add_grocery","text":"..."}\nCategories: personal, work, health, social, errand, family.`;
+    return`You are a voice assistant built into Homelight, a family calendar app. Responses are spoken aloud — keep them under 40 words and conversational.\n\nToday is ${todayStr}. Current time: ${timeStr}.\n\nUpcoming events:\n${upStr}\n\nPending tasks:\n${tdStr}\n\nCRITICAL RULES:\n- When asked to add an event, task, or grocery item — DO IT IMMEDIATELY. Never ask for more information. Use the details given and make reasonable assumptions for anything missing.\n- Always include the ACTION line at the end of your response when adding something.\n- Use today's date (${dkey(today)}) if no date is given. Use 1 hour duration if not specified. Use "personal" category if not specified.\n\nACTION format (append on its own line, no markdown, no code block):\nTo add event: ACTION:{"type":"add_event","title":"...","date":"YYYY-MM-DD","hour":14,"minute":0,"duration":1,"category":"personal"}\nTo add task: ACTION:{"type":"add_todo","text":"..."}\nTo add grocery: ACTION:{"type":"add_grocery","text":"..."}\nTo find a recipe online: ACTION:{"type":"find_recipe","query":"..."}\nCategories: personal, work, health, social, errand, family.\n\nRECIPES: When asked to find, look up or suggest a recipe (or what to cook), reply with a short line like "Let me look that up" and use find_recipe. Put the dish and any constraints in query (e.g. "quick vegetarian chili", "chicken and rice under 30 minutes").`;
   };
   const parseAction=text=>{
     const idx=text.indexOf('ACTION:');
@@ -1330,14 +1333,15 @@ function VoiceAssistant({events,todos,geminiKey,geminiModel,onClose,onSaveEvent,
     if(end===-1)return null;
     try{
       const a=JSON.parse(after.slice(start,end+1));
-      if(a.type==="add_event"){onSaveEvent({id:mkId(),title:a.title||"Event",date:a.date||dkey(today),hour:a.hour??9,minute:a.minute??0,duration:a.duration||1,category:a.category||"personal",location:a.location||"",synced:false,color:null,repeat:null});return`✅ Added "${a.title||"Event"}" to your calendar`;}
+      if(a.type==="add_event"){handedOffRef.current=true;onProposeEvent({id:mkId(),title:a.title||"Event",date:a.date||dkey(today),hour:a.hour??9,minute:a.minute??0,duration:a.duration||1,category:a.category||"personal",location:a.location||"",synced:false,color:null,repeat:null});return"Opening event to confirm";}
+      if(a.type==="find_recipe"&&a.query){handedOffRef.current=true;onFindRecipe(a.query);return`Searching recipes for "${a.query}"`;}
       if(a.type==="add_todo"){onAddTodo(a.text);return`✅ Added task: "${a.text}"`;}
       if(a.type==="add_grocery"){onAddGrocery(a.text);return`✅ Added to grocery list: "${a.text}"`;}
     }catch(e){}
     return null;
   };
   const callGemini=async msg=>{
-    setPhase("processing");setHasError(false);
+    setPhase("processing");setHasError(false);handedOffRef.current=false;
     lastMsgRef.current=msg;
     const rawHist=[...history,{role:"user",parts:[{text:msg}]}];
     const apiContents=rawHist.map((m,i)=>i===0&&m.role==="user"?{role:"user",parts:[{text:buildSysPrompt()+"\n\n---\n\n"+m.parts[0].text}]}:m);
@@ -1353,6 +1357,7 @@ function VoiceAssistant({events,todos,geminiKey,geminiModel,onClose,onSaveEvent,
       if(!reply){setResponse("Empty response from Gemini. Check your API key in Settings.");setPhase("idle");return;}
       const spokenText=reply.replace(/ACTION:\s*\{[^]*?\}/g,"").trim();
       const actionLabel=parseAction(reply);
+      if(handedOffRef.current)return;
       const display=actionLabel?(spokenText?`${spokenText}\n\n${actionLabel}`:actionLabel):spokenText||"Done!";
       setResponse(display);
       setHistory([...rawHist,{role:"model",parts:[{text:reply}]}]);
@@ -1413,6 +1418,150 @@ function VoiceAssistant({events,todos,geminiKey,geminiModel,onClose,onSaveEvent,
     </div>
     {history.length>0&&<button onClick={()=>{setHistory([]);setTranscript("");setResponse("");}} style={{marginTop:10,background:"none",border:"none",color:t.dim,fontSize:11,cursor:"pointer",padding:0,fontFamily:FF}}>Clear conversation</button>}
   </div></div>;
+}
+
+// ═════════════════ RECIPE FINDER ═════════════════════════════════════
+// Gemini + Google Search grounding finds real recipes on the web. Steps are
+// paraphrased on purpose: asking for verbatim text trips Gemini's RECITATION block.
+async function geminiText(body,geminiKey,model){
+  const m=model||"gemini-2.5-flash-lite";
+  const res=GEMINI_PROXY
+    ?await fetch(GEMINI_PROXY,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:m,...body})})
+    :await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${geminiKey}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const data=await res.json().catch(()=>({}));
+  if(data.error)throw new Error(data.error.code===429?"Gemini's free limit is used up for now — try again in a few minutes.":"Gemini is busy — try again in a moment.");
+  const c=data.candidates?.[0];
+  return(c?.content?.parts||[]).map(p=>p.text||"").join("");
+}
+async function searchRecipes(query,geminiKey,model){
+  const prompt=`Use Google Search to find 3 well-reviewed recipes for: "${query}" from different recipe websites. For each, give the ingredient list with quantities and rewrite the method IN YOUR OWN WORDS as short kitchen steps (one action each, max ~20 words, no numbering). Do not copy text verbatim. Reply with ONLY JSON, no markdown fences:\n{"recipes":[{"title":"...","source":"website name","servings":"4","totalTime":"45 min","ingredients":["..."],"steps":["..."]}]}`;
+  for(let attempt=0;attempt<2;attempt++){
+    const text=await geminiText({contents:[{role:"user",parts:[{text:prompt}]}],tools:[{google_search:{}}],generationConfig:{temperature:attempt?0.7:0.4,maxOutputTokens:6000}},geminiKey,model);
+    const a=text.indexOf("{"),b=text.lastIndexOf("}");
+    if(a<0||b<=a)continue;
+    try{
+      const list=(JSON.parse(text.slice(a,b+1)).recipes||[])
+        .filter(r=>r&&r.title&&Array.isArray(r.ingredients)&&r.ingredients.length&&Array.isArray(r.steps)&&r.steps.length)
+        .map(r=>({title:String(r.title),source:String(r.source||""),servings:String(r.servings||""),totalTime:String(r.totalTime||""),
+          ingredients:r.ingredients.map(x=>String(x).trim()).filter(Boolean),
+          steps:r.steps.map(x=>String(x).replace(/^\s*(step\s*)?\d+[.):]\s*/i,"").trim()).filter(Boolean)}));
+      if(list.length)return list;
+    }catch(e){}
+  }
+  throw new Error("Couldn't find recipes for that — try different words.");
+}
+
+function RecipeFinder({initialQuery,initialRecipe,recipes,setRecipes,setGrocery,meals,setMeals,geminiKey,geminiModel,onClose}){
+  const t=useT(),s=useS();
+  const[query,setQuery]=useState(initialQuery||"");
+  const[status,setStatus]=useState("idle");
+  const[error,setError]=useState("");
+  const[results,setResults]=useState([]);
+  const[open,setOpen]=useState(initialRecipe||null);
+  const[listening,setListening]=useState(false);
+  const recogRef=useRef(null);
+  const noAI=!geminiKey&&!GEMINI_PROXY;
+  const runSearch=async q=>{
+    q=(q||"").trim();if(!q||noAI)return;
+    setQuery(q);setStatus("loading");setError("");setResults([]);setOpen(null);
+    try{const list=await searchRecipes(q,geminiKey,geminiModel);setResults(list);setStatus("idle");}
+    catch(e){setError(e.message||"Search failed.");setStatus("error");}
+  };
+  useEffect(()=>{if(initialQuery&&!initialRecipe)runSearch(initialQuery);return()=>{recogRef.current?.abort?.();window.speechSynthesis.cancel();};},[]);
+  const dictate=()=>{
+    const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR)return;
+    if(listening){recogRef.current?.stop();return;}
+    const r=new SR();r.lang="en-US";r.interimResults=true;recogRef.current=r;setListening(true);
+    let heard="";
+    r.onresult=e=>{let tx="";for(let i=0;i<e.results.length;i++)tx+=e.results[i][0].transcript;heard=tx;setQuery(tx);};
+    r.onerror=()=>setListening(false);
+    r.onend=()=>{setListening(false);if(heard.trim())runSearch(heard);};
+    r.start();
+  };
+  return<div style={s.overlay} onClick={onClose}><div style={{...s.modal,width:open?760:520,maxWidth:"96vw",maxHeight:"94vh",padding:open?22:28}} onClick={e=>e.stopPropagation()}>
+    {open?<RecipeView recipe={open} onBack={results.length?()=>setOpen(null):null} onClose={onClose} recipes={recipes} setRecipes={setRecipes} setGrocery={setGrocery} meals={meals} setMeals={setMeals}/>
+    :<>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:16}}>
+        <div style={{fontSize:18,fontWeight:800,color:t.text}}>🍳 Find a Recipe</div>
+        <button onClick={onClose} style={{background:"none",border:"none",color:t.dim,fontSize:22,cursor:"pointer",lineHeight:1}}>×</button>
+      </div>
+      {noAI&&<div style={{padding:"12px 16px",borderRadius:10,background:t.dangerDim,color:t.danger,fontSize:12,marginBottom:16,lineHeight:1.6}}>Recipe search uses Gemini. Add a key in <b>Settings ⚙ → AI Assistant</b>.</div>}
+      <div style={{display:"flex",gap:8,marginBottom:14}}>
+        <input style={{...s.inp,marginBottom:0,flex:1,fontSize:15}} placeholder="What do you want to make?" value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>e.key==="Enter"&&runSearch(query)} disabled={status==="loading"}/>
+        {(window.SpeechRecognition||window.webkitSpeechRecognition)&&<button onClick={dictate} disabled={status==="loading"||noAI} title="Say what you want to make" style={{width:46,borderRadius:10,border:"none",background:listening?"rgba(239,68,68,0.15)":t.acDim,color:listening?"#EF4444":t.accent,fontSize:20,cursor:"pointer",flexShrink:0}}>🎤</button>}
+        <button onClick={()=>runSearch(query)} disabled={!query.trim()||status==="loading"||noAI} style={{padding:"0 18px",borderRadius:10,border:"none",background:t.accent,color:t.acText,fontSize:13,fontWeight:700,cursor:"pointer",fontFamily:FF,flexShrink:0}}>Search</button>
+      </div>
+      {listening&&<div style={{fontSize:12,color:"#EF4444",fontWeight:600,marginBottom:12}}>Listening…</div>}
+      {status==="loading"&&<div style={{...s.crd,textAlign:"center",color:t.sub,fontSize:13,padding:24}}>🔎 Searching recipe sites… this takes a few seconds</div>}
+      {status==="error"&&<div style={{padding:"12px 16px",borderRadius:10,background:t.dangerDim,color:t.danger,fontSize:13,marginBottom:12}}>{error} <button onClick={()=>runSearch(query)} style={{marginLeft:6,background:"none",border:"none",color:t.danger,fontWeight:700,textDecoration:"underline",cursor:"pointer",fontFamily:FF,fontSize:13,padding:0}}>Try again</button></div>}
+      {results.map((r,i)=><button key={i} onClick={()=>setOpen(r)} style={{...s.crd,display:"block",width:"100%",textAlign:"left",cursor:"pointer",fontFamily:FF}}>
+        <div style={{fontSize:15,fontWeight:700,color:t.text,marginBottom:4}}>{r.title}</div>
+        <div style={{fontSize:12,color:t.sub}}>{[r.source,r.totalTime,r.servings&&`serves ${r.servings}`].filter(Boolean).join(" · ")}</div>
+        <div style={{fontSize:11,color:t.dim,marginTop:4}}>{r.ingredients.length} ingredients · {r.steps.length} steps</div>
+      </button>)}
+      {status==="idle"&&!results.length&&!noAI&&<div style={{fontSize:12,color:t.dim,lineHeight:1.7}}>Try “chicken tikka masala”, “quick vegetarian chili”, or “something with ground beef and rice”. You can also ask from the 🎤 Ask button.</div>}
+    </>}
+  </div></div>;
+}
+
+function RecipeView({recipe,onBack,onClose,recipes,setRecipes,setGrocery,meals,setMeals}){
+  const t=useT(),s=useS();
+  const[step,setStep]=useState(0);
+  const[have,setHave]=useState({});
+  const[flash,setFlash]=useState(null);
+  const[planOpen,setPlanOpen]=useState(false);
+  const steps=recipe.steps||[];
+  const saved=recipes.some(r=>r.name.toLowerCase()===recipe.title.toLowerCase());
+  const note=m=>{setFlash(m);setTimeout(()=>setFlash(null),2500);};
+  const speak=i=>{if(!steps[i])return;window.speechSynthesis.cancel();window.speechSynthesis.speak(new SpeechSynthesisUtterance(`Step ${i+1}. ${steps[i]}`));};
+  const go=i=>setStep(Math.max(0,Math.min(steps.length-1,i)));
+  const toGrocery=()=>{const items=recipe.ingredients.filter((_,i)=>!have[i]).map(x=>({id:mkId(),text:x,done:false,section:"pantry"}));if(!items.length){note("Nothing to add — you have everything");return;}setGrocery(prev=>[...prev,...items]);note(`✓ ${items.length} items added to grocery list`);};
+  const save=()=>{if(saved)return;setRecipes(prev=>[...prev,{id:mkId(),name:recipe.title,ingredients:recipe.ingredients,steps,source:recipe.source||"",servings:recipe.servings||"",totalTime:recipe.totalTime||""}]);note("★ Saved to your recipes");};
+  const plan=dayK=>{setMeals({...meals,[dayK]:{...(meals[dayK]||{}),dinner:recipe.title}});setPlanOpen(false);note(`📅 Planned for ${DAYS_F[dayK]} dinner`);};
+  const origUrl=`https://www.google.com/search?q=${encodeURIComponent(`${recipe.title} ${recipe.source||"recipe"}`)}`;
+  const act=on=>({padding:"9px 14px",borderRadius:10,border:`1px solid ${on?t.success:t.bdr}`,background:on?t.success+"22":"transparent",color:on?t.success:t.accent,fontSize:13,fontWeight:700,cursor:"pointer",fontFamily:FF,textDecoration:"none",whiteSpace:"nowrap"});
+  const big={flex:1,minHeight:56,borderRadius:12,fontSize:16,fontWeight:700,cursor:"pointer",fontFamily:FF};
+  return<div>
+    <div style={{display:"flex",alignItems:"flex-start",gap:10,marginBottom:6}}>
+      {onBack&&<button onClick={onBack} style={{background:"none",border:"none",color:t.accent,fontSize:13,fontWeight:700,cursor:"pointer",padding:"4px 0",fontFamily:FF,whiteSpace:"nowrap"}}>‹ Results</button>}
+      <div style={{flex:1,fontSize:20,fontWeight:800,color:t.text,lineHeight:1.25}}>{recipe.title}</div>
+      <button onClick={onClose} style={{background:"none",border:"none",color:t.dim,fontSize:24,cursor:"pointer",lineHeight:1}}>×</button>
+    </div>
+    <div style={{fontSize:12,color:t.sub,marginBottom:14}}>{[recipe.source,recipe.totalTime,recipe.servings&&`serves ${recipe.servings}`].filter(Boolean).join(" · ")}</div>
+    <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:planOpen||flash?10:18}}>
+      <button onClick={toGrocery} style={act(false)}>🛒 Add to grocery list</button>
+      <button onClick={save} style={act(saved)}>{saved?"★ Saved":"☆ Save recipe"}</button>
+      <button onClick={()=>setPlanOpen(!planOpen)} style={act(planOpen)}>📅 Plan for dinner</button>
+      {recipe.source&&<a href={origUrl} target="_blank" rel="noopener noreferrer" style={act(false)}>↗ View original</a>}
+    </div>
+    {planOpen&&<div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:flash?10:18}}>
+      {Array.from({length:7},(_,i)=>addD(wkSt(new Date()),i)).map(d=><button key={d.getDay()} onClick={()=>plan(d.getDay())} style={{padding:"8px 12px",borderRadius:10,border:`1px solid ${t.bdr}`,background:t.card,color:t.text,fontSize:12,cursor:"pointer",fontFamily:FF}}>{DAYS_F[d.getDay()].slice(0,3)}{meals[d.getDay()]?.dinner?" •":""}</button>)}
+    </div>}
+    {flash&&<div style={{padding:"8px 12px",borderRadius:10,background:t.success+"22",color:t.success,fontSize:13,fontWeight:600,marginBottom:18}}>{flash}</div>}
+    <div style={{display:"flex",gap:22,flexWrap:"wrap",alignItems:"flex-start"}}>
+      <div style={{flex:"1 1 240px",minWidth:0}}>
+        <div style={s.secT}>Ingredients</div>
+        <div style={{fontSize:11,color:t.dim,marginBottom:8}}>Tap what you already have — it's skipped when adding to the grocery list.</div>
+        {recipe.ingredients.map((x,i)=><button key={i} onClick={()=>setHave(h=>({...h,[i]:!h[i]}))} style={{display:"flex",gap:10,alignItems:"flex-start",width:"100%",textAlign:"left",background:"none",border:"none",borderBottom:`1px solid ${t.bdr}`,padding:"9px 2px",cursor:"pointer",fontFamily:FF}}>
+          <span style={{width:18,height:18,borderRadius:5,border:`2px solid ${have[i]?t.success:t.dim}`,background:have[i]?t.success:"transparent",color:"#fff",fontSize:12,lineHeight:"14px",textAlign:"center",flexShrink:0,marginTop:1}}>{have[i]?"✓":""}</span>
+          <span style={{fontSize:15,color:have[i]?t.dim:t.text,textDecoration:have[i]?"line-through":"none",lineHeight:1.4}}>{x}</span>
+        </button>)}
+      </div>
+      <div style={{flex:"1.4 1 300px",minWidth:0}}>
+        <div style={s.secT}>Step {step+1} of {steps.length}</div>
+        <div style={{...s.crd,background:t.acDim,border:`1px solid ${t.acGlow}`,padding:20,minHeight:110,fontSize:21,lineHeight:1.5,color:t.text,fontWeight:500}}>{steps[step]}</div>
+        <div style={{display:"flex",gap:8,marginBottom:16}}>
+          <button onClick={()=>go(step-1)} disabled={step===0} style={{...big,border:`1px solid ${t.bdr}`,background:"transparent",color:step===0?t.dim:t.text}}>‹ Back</button>
+          <button onClick={()=>speak(step)} style={{...big,flex:"0 0 64px",border:"none",background:t.acDim,color:t.accent,fontSize:22}} title="Read step aloud">🔊</button>
+          <button onClick={()=>{const n=Math.min(steps.length-1,step+1);go(n);}} disabled={step>=steps.length-1} style={{...big,border:"none",background:step>=steps.length-1?t.card:t.accent,color:step>=steps.length-1?t.dim:t.acText}}>Next ›</button>
+        </div>
+        {steps.map((x,i)=><button key={i} onClick={()=>go(i)} style={{display:"flex",gap:10,width:"100%",textAlign:"left",background:i===step?t.acDim:"none",border:"none",borderRadius:8,padding:"8px 8px",cursor:"pointer",fontFamily:FF,marginBottom:2}}>
+          <span style={{fontSize:12,fontWeight:700,color:i===step?t.accent:t.dim,width:20,flexShrink:0,fontFamily:FM}}>{i+1}</span>
+          <span style={{fontSize:13,color:i<step?t.dim:t.sub,lineHeight:1.45}}>{x}</span>
+        </button>)}
+      </div>
+    </div>
+  </div>;
 }
 
 // ═════════════════ CONTACTS WIDGET ═══════════════════════════════════
@@ -2046,8 +2195,11 @@ function Homelight(){
     return()=>{window.removeEventListener("mousemove",h);window.removeEventListener("touchstart",h);window.removeEventListener("keydown",h);clearInterval(ck);};
   },[wallMode,showSS,wallReturnMins]);
   const[showVoice,setShowVoice]=useState(false);
+  const[recipeUI,setRecipeUI]=useState(null);
   const[recurChoice,setRecurChoice]=useState(null);
   const lastAct=useRef(Date.now());
+  // Keep the screensaver / wall-mode return away while someone is cooking from a recipe.
+  useEffect(()=>{if(!recipeUI)return;const i=setInterval(()=>{lastAct.current=Date.now();},5000);return()=>clearInterval(i);},[recipeUI]);
   const sleepDismissedUntil=useRef(0);
   const notifiedRef=useRef(new Set());
   const swipeRef=useRef({});
@@ -2186,7 +2338,7 @@ function Homelight(){
               {sideTab==="today"&&<TodayPanel events={visibleEvents} todos={todos} setTodos={setTodos} members={members} rewards={rewards} setRewards={setRewards} homework={homework} onAddToday={()=>{setSel(new Date());setModal("add");setPanel("main");}}/>}
               {sideTab==="tasks"&&<FamilyTasks items={todos} setItems={setTodos} members={members} rewards={rewards} setRewards={setRewards} homework={homework} setHomework={setHomework} vacationMode={vacationMode}/>}
               {sideTab==="grocery"&&<GroceryList items={grocery} setItems={setGrocery}/>}
-              {sideTab==="meals"&&<Meals meals={meals} setMeals={setMeals} recipes={recipes} setRecipes={setRecipes} grocery={grocery} setGrocery={setGrocery} geminiKey={geminiKey} geminiModel={geminiModel}/>}
+              {sideTab==="meals"&&<Meals onFindRecipe={()=>setRecipeUI({query:""})} onOpenRecipe={r=>setRecipeUI({recipe:{title:r.name,source:r.source||"",servings:r.servings||"",totalTime:r.totalTime||"",ingredients:r.ingredients,steps:r.steps}})} meals={meals} setMeals={setMeals} recipes={recipes} setRecipes={setRecipes} grocery={grocery} setGrocery={setGrocery} geminiKey={geminiKey} geminiModel={geminiModel}/>}
               {sideTab==="rewards"&&<RewardsPanel members={members} rewards={rewards} setRewards={setRewards}/>}
             </div>
             <ContactsWidget contacts={contacts}/>
@@ -2200,7 +2352,8 @@ function Homelight(){
       {modal&&<EventModal event={modal==="add"?null:modal} sel={sel} defaultHour={addHour} onClose={()=>{editOneRef.current=null;setModal(null);}} onSave={ev=>{if(editOneRef.current){const{masterId,date}=editOneRef.current;const master=events.find(e=>e.id===masterId);if(master)saveEvent({...master,exdates:[...(master.exdates||[]),date]});editOneRef.current=null;}saveEvent(ev);}} onDelete={deleteEvent}/>}
       {recurChoice&&<div style={{position:"fixed",inset:0,zIndex:60,background:"rgba(0,0,0,0.6)",backdropFilter:"blur(14px)",display:"flex",alignItems:"center",justifyContent:"center"}} onClick={()=>setRecurChoice(null)}><div style={{background:t.card,borderRadius:20,padding:28,width:"min(400px,90vw)",border:`1px solid ${t.bdr}`}} onClick={e=>e.stopPropagation()}><div style={{fontSize:18,fontWeight:700,color:t.text,marginBottom:6}}>Recurring Event</div><div style={{fontSize:13,color:t.sub,marginBottom:22}}>"{recurChoice.title}" · {recurChoice.date}</div><div style={{display:"flex",gap:8}}><button style={{flex:1,padding:"11px 0",borderRadius:10,border:`1px solid ${t.bdr}`,background:"transparent",color:t.sub,fontSize:13,fontWeight:500,cursor:"pointer",fontFamily:FF}} onClick={()=>setRecurChoice(null)}>Cancel</button><button style={{flex:1,padding:"11px 0",borderRadius:10,border:`1px solid ${t.bdr}`,background:"transparent",color:t.text,fontSize:13,fontWeight:600,cursor:"pointer",fontFamily:FF}} onClick={()=>{const master=events.find(e=>e.id===recurChoice._masterId);if(master){setSel(new Date(master.date+"T12:00:00"));setModal(master);}setRecurChoice(null);}}>All Events</button><button style={{flex:1,padding:"11px 0",borderRadius:10,border:"none",background:t.accent,color:t.acText,fontSize:13,fontWeight:700,cursor:"pointer",fontFamily:FF}} onClick={()=>{editOneRef.current={masterId:recurChoice._masterId,date:recurChoice.date};setSel(new Date(recurChoice.date+"T12:00:00"));setModal({...recurChoice,id:mkId(),_masterId:undefined,repeat:null});setRecurChoice(null);}}>Just This One</button></div></div></div>}
       {showSearch&&<SearchModal events={visibleEvents} onSelect={ev=>{setSel(new Date(ev.date+"T12:00:00"));setView("day");setShowSearch(false);}} onClose={()=>setShowSearch(false)}/>}
-      {showVoice&&<VoiceAssistant events={visibleEvents} todos={todos} geminiKey={geminiKey} geminiModel={geminiModel} onClose={()=>setShowVoice(false)} onSaveEvent={saveEvent} onAddTodo={onAddTodo} onAddGrocery={onAddGrocery}/>}
+      {showVoice&&<VoiceAssistant events={visibleEvents} todos={todos} geminiKey={geminiKey} geminiModel={geminiModel} onClose={()=>setShowVoice(false)} onProposeEvent={ev=>{setShowVoice(false);const p=ev.date.split("-");setSel(new Date(+p[0],+p[1]-1,+p[2]));setModal({...ev,_draft:true});}} onAddTodo={onAddTodo} onAddGrocery={onAddGrocery} onFindRecipe={q=>{setShowVoice(false);setRecipeUI({query:q});}}/>}
+      {recipeUI&&<RecipeFinder initialQuery={recipeUI.query} initialRecipe={recipeUI.recipe} recipes={recipes} setRecipes={setRecipes} setGrocery={setGrocery} meals={meals} setMeals={setMeals} geminiKey={geminiKey} geminiModel={geminiModel} onClose={()=>setRecipeUI(null)}/>}
     </div>
   </ThemeCtx.Provider></MembersCtx.Provider>;
 }
