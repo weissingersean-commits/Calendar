@@ -47,7 +47,9 @@ Defined in `CATS` object: personal (blue), work (yellow), health (green), social
 - `hl4_events` — array of event objects
 - `hl4_todos` — array of task objects
 - `hl4_grocery` — array of grocery items
-- `hl4_meals` — object keyed by day-of-week (0-6)
+- `hl4_meals` — object keyed by day-of-week (0-6); the Meals tab shows it as a rolling 7 days starting today
+- `hl4_mealPlan` — dinners from the ✨ weekly planner, keyed by date `{"YYYY-MM-DD": title}`; `applyMealPlan` moves each into `hl4_meals` once it is within the next 7 days
+- `hl4_mealPlanPrefs` — planner settings `{nights, family, busy:[weekday numbers], newIdeas}`; `hl4_mealHistory` — last 6 planned weeks, used to avoid repeats
 - `hl4_recipes` — the 📖 Cookbook: `{id,name,ingredients[],steps[],category,servings,totalTime,from,notes,source,fav,createdAt}` (older entries may only have `id,name,ingredients`). Filled by photo scan (Gemini vision), manual entry, or saving from the web recipe finder
 - `hl4_voiceEngine` — per-device voice input method ("native" | "record"); device setting, not synced
 - `hl4_feeds` — array of calendar feed configs

@@ -199,7 +199,7 @@ function nextRecurrence(date,rule,original){const freq=rule.FREQ;const interval=
 }
 function setWeekday(date,weekday){const next=new Date(date);const diff=weekday-next.getDay();next.setDate(next.getDate()+((diff>=0?diff:diff+7)));return next;}
 // Bump on each deploy — shown in Settings so we can tell which build a device is running
-const APP_VERSION="2026.12.01a";
+const APP_VERSION="2026.12.01b";
 // Drops the service worker + its cached files (not localStorage data) and reloads fresh from the network
 async function forceUpdate(){
   try{if(navigator.serviceWorker){const regs=await navigator.serviceWorker.getRegistrations();await Promise.all(regs.map(r=>r.unregister()));}
@@ -211,7 +211,7 @@ async function forceUpdate(){
 // is compared against the last-synced copy ("base") to find local edits; on sync
 // we pull, overlay our edited keys on the remote copy, apply the result, and push.
 const SYNC_URL="https://homelight-sync.weissinger-sean.workers.dev";
-const SYNC_KEYS=["events","todos","grocery","meals","feeds","members","vacationMode","announcement","rewards","recipes","contacts","homework","mealServings","weekStart","unit"];
+const SYNC_KEYS=["events","todos","grocery","meals","feeds","members","vacationMode","announcement","rewards","recipes","contacts","homework","mealServings","weekStart","unit","mealPlan","mealPlanPrefs","mealHistory"];
 const SYNC_CFG="hl4__syncCfg",SYNC_BASE="hl4__syncBase";
 const syncState={status:"off",lastSync:null,error:null,running:false,again:false,timer:null};
 const syncListeners=new Set();
@@ -651,7 +651,7 @@ function GroceryList({items,setItems}){
     </div>
   </div>;
 }
-function Meals({meals,setMeals,recipes,setRecipes,grocery,setGrocery,geminiKey,geminiModel,onFindRecipe,onOpenCookbook}){
+function Meals({meals,setMeals,recipes,setRecipes,grocery,setGrocery,geminiKey,geminiModel,onFindRecipe,onOpenCookbook,onPlanWeek,pendingPlan=0}){
   const t=useT(),s=useS();
   const today=new Date();
   const[editDay,setEditDay]=useState(null);
@@ -684,19 +684,10 @@ function Meals({meals,setMeals,recipes,setRecipes,grocery,setGrocery,geminiKey,g
     }catch(e){setAiStatus(p=>({...p,[slot]:null}));}
   };
 
-  const suggestDinners=()=>{
-    if(!recipes.length)return;
-    const shuffled=shuffle([...recipes]);
-    const newMeals={...meals};
-    const days=Array.from({length:7},(_,i)=>addD(wkSt(today),i).getDay());
-    let idx=0;
-    days.forEach(dayK=>{if(!(newMeals[dayK]?.dinner)){newMeals[dayK]={...(newMeals[dayK]||{}),dinner:shuffled[idx++%shuffled.length].name};} });
-    setMeals(newMeals);
-  };
 
   return<div>
     {Array.from({length:7},(_,i)=>{
-      const d=addD(wkSt(today),i),dayK=d.getDay(),m=meals[dayK]||{},isT=sameD(d,today);
+      const d=addD(today,i),dayK=d.getDay(),m=meals[dayK]||{},isT=i===0;
       return<div key={i} style={{marginBottom:8,padding:10,borderRadius:10,background:isT?t.acDim:t.card,border:isT?`1px solid ${t.acGlow}`:"none",cursor:"pointer"}} onClick={()=>{setEditDay(dayK);setEditMeal({...m});}}>
         <div style={{fontSize:10,fontWeight:700,color:isT?t.accent:t.dim,textTransform:"uppercase",letterSpacing:1,marginBottom:4}}>{DAYS_F[dayK]}{isT?" (today)":""}</div>
         {["breakfast","lunch","dinner"].map(ml=><div key={ml} style={{display:"flex",gap:6,fontSize:12,marginBottom:1}}><span style={{color:t.dim,width:56,textTransform:"capitalize",flexShrink:0}}>{ml}</span><span style={{color:m[ml]?t.text:t.dim}}>{m[ml]||"—"}</span></div>)}
@@ -723,7 +714,8 @@ function Meals({meals,setMeals,recipes,setRecipes,grocery,setGrocery,geminiKey,g
       <div style={{display:"flex",gap:8}}><button style={s.btnS} onClick={()=>setEditDay(null)}>Cancel</button><button style={s.btnP} onClick={()=>{setMeals({...meals,[editDay]:editMeal});setEditDay(null);}}>Save</button></div>
     </div></div>}
     <div style={{borderTop:`1px solid ${t.bdr}`,marginTop:10,paddingTop:10}}>
-      {recipes.length>0&&<button onClick={suggestDinners} style={{width:"100%",padding:"8px 0",borderRadius:10,border:`1px dashed ${t.accent}`,background:t.acDim,color:t.accent,fontSize:11,fontWeight:700,cursor:"pointer",fontFamily:FF,marginBottom:8}}>🎲 Suggest Dinners</button>}
+      {pendingPlan>0&&<div style={{fontSize:11,color:t.dim,marginBottom:8,lineHeight:1.5}}>📅 {pendingPlan} more planned dinner{pendingPlan===1?"":"s"} will show up as the week rolls on.</div>}
+      {onPlanWeek&&<button onClick={onPlanWeek} style={{width:"100%",padding:"12px 0",borderRadius:10,border:`1px solid ${t.accent}`,background:t.acDim,color:t.accent,fontSize:13,fontWeight:800,cursor:"pointer",fontFamily:FF,marginBottom:8}}>✨ Plan the week</button>}
       {onFindRecipe&&<button onClick={onFindRecipe} style={{width:"100%",padding:"8px 0",borderRadius:10,border:`1px solid ${t.accent}`,background:t.acDim,color:t.accent,fontSize:11,fontWeight:700,cursor:"pointer",fontFamily:FF,marginBottom:8}}>🔍 Find a recipe online</button>}
       {onOpenCookbook&&<button onClick={onOpenCookbook} style={{width:"100%",padding:"12px 0",borderRadius:10,border:"none",background:t.accent,color:t.acText,fontSize:13,fontWeight:800,cursor:"pointer",fontFamily:FF}}>📖 Cookbook{recipes.length?` (${recipes.length})`:""}</button>}
     </div>
@@ -1355,7 +1347,7 @@ function listenOnce({geminiKey,geminiModel,onInterim,onPhase}){
 }
 
 // ═════════════════ VOICE ASSISTANT ══════════════════════════════════
-function VoiceAssistant({events,todos,geminiKey,geminiModel,onClose,onProposeEvent,onAddTodo,onAddGrocery,onFindRecipe,recipes=[],onOpenCookbook}){
+function VoiceAssistant({events,todos,geminiKey,geminiModel,onClose,onProposeEvent,onAddTodo,onAddGrocery,onFindRecipe,recipes=[],onOpenCookbook,onPlanWeek}){
   const t=useT(),s=useS();
   const[phase,setPhase]=useState("idle");
   const[transcript,setTranscript]=useState("");
@@ -1374,7 +1366,7 @@ function VoiceAssistant({events,todos,geminiKey,geminiModel,onClose,onProposeEve
     const upStr=upcoming.length?upcoming.map(e=>`- ${e.title} on ${e.date} at ${fmtT(e.hour,e.minute||0)}`).join("\n"):"None scheduled";
     const tdStr=(todos||[]).filter(i=>!i.done).slice(0,10).map(i=>`- ${i.text}`).join("\n")||"None";
     const bookStr=recipes.slice(0,80).map(r=>r.name).join("; ")||"None yet";
-    return`You are a voice assistant built into Homelight, a family calendar app. Responses are spoken aloud — keep them under 40 words and conversational.\n\nToday is ${todayStr}. Current time: ${timeStr}.\n\nUpcoming events:\n${upStr}\n\nPending tasks:\n${tdStr}\n\nCRITICAL RULES:\n- When asked to add an event, task, or grocery item — DO IT IMMEDIATELY. Never ask for more information. Use the details given and make reasonable assumptions for anything missing.\n- Always include the ACTION line at the end of your response when adding something.\n- Use today's date (${dkey(today)}) if no date is given. Use 1 hour duration if not specified. Use "personal" category if not specified.\n\nACTION format (append on its own line, no markdown, no code block):\nTo add event: ACTION:{"type":"add_event","title":"...","date":"YYYY-MM-DD","hour":14,"minute":0,"duration":1,"category":"personal"}\nTo add task: ACTION:{"type":"add_todo","text":"..."}\nTo add grocery: ACTION:{"type":"add_grocery","text":"..."}\nTo find a recipe online: ACTION:{"type":"find_recipe","query":"..."}\nTo open the family cookbook: ACTION:{"type":"open_cookbook","recipe":"saved recipe name, or empty for the whole cookbook"}\nCategories: personal, work, health, social, errand, family.\n\nRECIPES: The family cookbook has these saved recipes: ${bookStr}.\n- When asked to open, show or make a recipe that is in the cookbook (or to open the cookbook), use open_cookbook with that recipe's exact saved name.\n- When asked to find, look up or suggest a NEW recipe online (or what to cook), reply with a short line like "Let me look that up" and use find_recipe. Put the dish and any constraints in query (e.g. "quick vegetarian chili", "chicken and rice under 30 minutes").`;
+    return`You are a voice assistant built into Homelight, a family calendar app. Responses are spoken aloud — keep them under 40 words and conversational.\n\nToday is ${todayStr}. Current time: ${timeStr}.\n\nUpcoming events:\n${upStr}\n\nPending tasks:\n${tdStr}\n\nCRITICAL RULES:\n- When asked to add an event, task, or grocery item — DO IT IMMEDIATELY. Never ask for more information. Use the details given and make reasonable assumptions for anything missing.\n- Always include the ACTION line at the end of your response when adding something.\n- Use today's date (${dkey(today)}) if no date is given. Use 1 hour duration if not specified. Use "personal" category if not specified.\n\nACTION format (append on its own line, no markdown, no code block):\nTo add event: ACTION:{"type":"add_event","title":"...","date":"YYYY-MM-DD","hour":14,"minute":0,"duration":1,"category":"personal"}\nTo add task: ACTION:{"type":"add_todo","text":"..."}\nTo add grocery: ACTION:{"type":"add_grocery","text":"..."}\nTo find a recipe online: ACTION:{"type":"find_recipe","query":"..."}\nTo plan the week's dinners: ACTION:{"type":"plan_meals"}\nTo open the family cookbook: ACTION:{"type":"open_cookbook","recipe":"saved recipe name, or empty for the whole cookbook"}\nCategories: personal, work, health, social, errand, family.\n\nRECIPES: The family cookbook has these saved recipes: ${bookStr}.\n- When asked to open, show or make a recipe that is in the cookbook (or to open the cookbook), use open_cookbook with that recipe's exact saved name.\n- When asked to plan meals or dinners for the week, say something short like "Let's plan the week" and use plan_meals.\n- When asked to find, look up or suggest a NEW recipe online (or what to cook), reply with a short line like "Let me look that up" and use find_recipe. Put the dish and any constraints in query (e.g. "quick vegetarian chili", "chicken and rice under 30 minutes").`;
   };
   const parseAction=text=>{
     const idx=text.indexOf('ACTION:');
@@ -1389,6 +1381,7 @@ function VoiceAssistant({events,todos,geminiKey,geminiModel,onClose,onProposeEve
       const a=JSON.parse(after.slice(start,end+1));
       if(a.type==="add_event"){handedOffRef.current=true;onProposeEvent({id:mkId(),title:a.title||"Event",date:a.date||dkey(today),hour:a.hour??9,minute:a.minute??0,duration:a.duration||1,category:a.category||"personal",location:a.location||"",synced:false,color:null,repeat:null});return"Opening event to confirm";}
       if(a.type==="find_recipe"&&a.query){handedOffRef.current=true;onFindRecipe(a.query);return`Searching recipes for "${a.query}"`;}
+      if(a.type==="plan_meals"&&onPlanWeek){handedOffRef.current=true;onPlanWeek();return"Opening the meal planner";}
       if(a.type==="open_cookbook"&&onOpenCookbook){handedOffRef.current=true;onOpenCookbook(a.recipe||"");return"Opening the cookbook";}
       if(a.type==="add_todo"){onAddTodo(a.text);return`✅ Added task: "${a.text}"`;}
       if(a.type==="add_grocery"){onAddGrocery(a.text);return`✅ Added to grocery list: "${a.text}"`;}
@@ -1406,7 +1399,9 @@ function VoiceAssistant({events,todos,geminiKey,geminiModel,onClose,onProposeEve
         ?await fetch(GEMINI_PROXY,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model,contents:apiContents,generationConfig:{temperature:0.7,maxOutputTokens:400}})})
         :await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKey}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({contents:apiContents,generationConfig:{temperature:0.7,maxOutputTokens:400}})});
       const data=await res.json();
-      if(data.error){setResponse(`Server busy — tap Try Again.`);setHasError(true);setPhase("idle");return;}
+      if(data.error){
+        if(data.error.code===429&&JSON.stringify(data.error.details||[]).includes("PerDay")){setResponse("Gemini's free daily limit is used up — it resets overnight. (Turning on billing for your Gemini key removes this limit.)");setPhase("idle");return;}
+        setResponse(`Server busy — tap Try Again.`);setHasError(true);setPhase("idle");return;}
       if(data.promptFeedback?.blockReason){setResponse(`Blocked: ${data.promptFeedback.blockReason}`);setPhase("idle");return;}
       const reply=data.candidates?.[0]?.content?.parts?.[0]?.text;
       if(!reply){setResponse("Empty response from Gemini. Check your API key in Settings.");setPhase("idle");return;}
@@ -1469,15 +1464,26 @@ function VoiceAssistant({events,todos,geminiKey,geminiModel,onClose,onProposeEve
 // ═════════════════ RECIPE FINDER ═════════════════════════════════════
 // Gemini + Google Search grounding finds real recipes on the web. Steps are
 // paraphrased on purpose: asking for verbatim text trips Gemini's RECITATION block.
+// Free Gemini has per-minute limits (429) and brief overloads (503); multi-call features like the
+// meal planner hit them, so wait and retry a couple of times before giving up.
 async function geminiText(body,geminiKey,model){
   const m=model||"gemini-2.5-flash-lite";
-  const res=GEMINI_PROXY
-    ?await fetch(GEMINI_PROXY,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:m,...body})})
-    :await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${geminiKey}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
-  const data=await res.json().catch(()=>({}));
-  if(data.error)throw new Error(data.error.code===429?"Gemini's free limit is used up for now — try again in a few minutes.":"Gemini is busy — try again in a moment.");
-  const c=data.candidates?.[0];
-  return(c?.content?.parts||[]).map(p=>p.text||"").join("");
+  for(let attempt=0;;attempt++){
+    const res=GEMINI_PROXY
+      ?await fetch(GEMINI_PROXY,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:m,...body})})
+      :await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${geminiKey}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    const data=await res.json().catch(()=>({}));
+    if(data.error){
+      const code=data.error.code;
+      // The free tier also has a small DAILY cap (quotaId "...PerDay..."); retrying that is pointless.
+      const daily=code===429&&JSON.stringify(data.error.details||[]).includes("PerDay");
+      if(daily)throw new Error("Gemini's free daily limit is used up — it resets overnight. (Turning on billing for your Gemini key removes this limit.)");
+      if((code===429||code===503||code===500)&&attempt<2){await new Promise(r=>setTimeout(r,code===429?15000:4000*(attempt+1)));continue;}
+      throw new Error(code===429?"Gemini's free limit is used up for now — try again in a few minutes.":"Gemini is busy — try again in a moment.");
+    }
+    const c=data.candidates?.[0];
+    return(c?.content?.parts||[]).map(p=>p.text||"").join("");
+  }
 }
 async function searchRecipes(query,geminiKey,model,exclude=[]){
   const skip=exclude.length?` Do NOT include any of these, which were already shown: ${exclude.join("; ")}.`:"";
@@ -1570,12 +1576,19 @@ function RecipeView({recipe,onBack,backLabel="‹ Results",onClose,recipes,setRe
   const[have,setHave]=useState({});
   const[flash,setFlash]=useState(null);
   const[planOpen,setPlanOpen]=useState(false);
-  const[scale,setScale]=useState(1);
+  // Scaling: if the recipe states a serving size, offer "Serves 2/4/6/8" (plus the original);
+  // otherwise fall back to plain multipliers. Amounts are rewritten by Gemini and cached per option.
+  const baseServ=parseInt((String(recipe.servings||"").match(/\d+/)||[])[0],10)||0;
+  const scaleOpts=baseServ
+    ?[...new Set([2,4,6,8,baseServ])].sort((a,b)=>a-b).map(n=>({key:"s"+n,label:String(n),factor:n/baseServ,orig:n===baseServ}))
+    :[1,2,3,4].map(n=>({key:"x"+n,label:`${n}×`,factor:n,orig:n===1}));
+  const[scaleKey,setScaleKey]=useState(()=>scaleOpts.find(o=>o.orig).key);
   const[scaled,setScaled]=useState({});
   const[scaling,setScaling]=useState(false);
+  const curScale=scaleOpts.find(o=>o.key===scaleKey)||scaleOpts.find(o=>o.orig);
   const steps=recipe.steps||[];
   const inBook=!!onEdit;
-  const ings=scale===1?recipe.ingredients:(scaled[scale]||recipe.ingredients);
+  const ings=curScale.orig?recipe.ingredients:(scaled[curScale.key]||recipe.ingredients);
   const saved=inBook||recipes.some(r=>r.name.toLowerCase()===recipe.title.toLowerCase());
   const note=m=>{setFlash(m);setTimeout(()=>setFlash(null),2500);};
   const speak=i=>{if(!steps[i])return;window.speechSynthesis.cancel();window.speechSynthesis.speak(new SpeechSynthesisUtterance(`Step ${i+1}. ${steps[i]}`));};
@@ -1583,11 +1596,11 @@ function RecipeView({recipe,onBack,backLabel="‹ Results",onClose,recipes,setRe
   const toGrocery=()=>{const items=ings.filter((_,i)=>!have[i]).map(x=>({id:mkId(),text:x,done:false,section:"pantry"}));if(!items.length){note("Nothing to add — you have everything");return;}setGrocery(prev=>[...prev,...items]);note(`✓ ${items.length} items added to grocery list`);};
   const save=()=>{if(saved)return;setRecipes(prev=>[...prev,{id:mkId(),name:recipe.title,ingredients:recipe.ingredients,steps,source:recipe.source||"",servings:recipe.servings||"",totalTime:recipe.totalTime||"",category:"",createdAt:Date.now()}]);note("📖 Saved to your cookbook");};
   const plan=dayK=>{setMeals({...meals,[dayK]:{...(meals[dayK]||{}),dinner:recipe.title}});setPlanOpen(false);note(`📅 Planned for ${DAYS_F[dayK]} dinner`);};
-  const doScale=async f=>{
-    setScale(f);if(f===1||scaled[f])return;
+  const doScale=async o=>{
+    setScaleKey(o.key);if(o.orig||scaled[o.key])return;
     setScaling(true);
-    try{const list=await scaleIngredients(recipe.ingredients,f,geminiKey,geminiModel);setScaled(p=>({...p,[f]:list}));}
-    catch(e){note(e.message);setScale(1);}
+    try{const list=await scaleIngredients(recipe.ingredients,o.factor,geminiKey,geminiModel);setScaled(p=>({...p,[o.key]:list}));}
+    catch(e){note(e.message);setScaleKey(scaleOpts.find(x=>x.orig).key);}
     setScaling(false);
   };
   const origUrl=`https://www.google.com/search?q=${encodeURIComponent(`${recipe.title} ${recipe.source||"recipe"}`)}`;
@@ -1612,19 +1625,20 @@ function RecipeView({recipe,onBack,backLabel="‹ Results",onClose,recipes,setRe
       {recipe.source&&<a href={origUrl} target="_blank" rel="noopener noreferrer" style={act(false)}>↗ View original</a>}
     </div>
     {planOpen&&<div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:flash?10:18}}>
-      {Array.from({length:7},(_,i)=>addD(wkSt(new Date()),i)).map(d=><button key={d.getDay()} onClick={()=>plan(d.getDay())} style={{padding:"8px 12px",borderRadius:10,border:`1px solid ${t.bdr}`,background:t.card,color:t.text,fontSize:12,cursor:"pointer",fontFamily:FF}}>{DAYS_F[d.getDay()].slice(0,3)}{meals[d.getDay()]?.dinner?" •":""}</button>)}
+      {Array.from({length:7},(_,i)=>addD(new Date(),i)).map(d=><button key={d.getDay()} onClick={()=>plan(d.getDay())} style={{padding:"8px 12px",borderRadius:10,border:`1px solid ${t.bdr}`,background:t.card,color:t.text,fontSize:12,cursor:"pointer",fontFamily:FF}}>{DAYS_F[d.getDay()].slice(0,3)}{meals[d.getDay()]?.dinner?" •":""}</button>)}
     </div>}
     {flash&&<div style={{padding:"8px 12px",borderRadius:10,background:t.success+"22",color:t.success,fontSize:13,fontWeight:600,marginBottom:18}}>{flash}</div>}
     <div style={{display:"flex",gap:22,flexWrap:"wrap",alignItems:"flex-start"}}>
       <div style={{flex:"1 1 240px",minWidth:0}}>
         <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,marginBottom:12}}>
           <div style={{...s.secT,marginBottom:0}}>Ingredients</div>
-          {(geminiKey||GEMINI_PROXY)&&recipe.ingredients.length>0&&<div style={{display:"flex",gap:4}}>
-            {[0.5,1,2,3].map(f=><button key={f} onClick={()=>doScale(f)} disabled={scaling} style={{padding:"4px 9px",borderRadius:8,border:`1px solid ${scale===f?t.accent:t.bdr}`,background:scale===f?t.acDim:"transparent",color:scale===f?t.accent:t.sub,fontSize:12,fontWeight:700,cursor:scaling?"default":"pointer",fontFamily:FF}}>{f===0.5?"½":f}×</button>)}
+          {(geminiKey||GEMINI_PROXY)&&recipe.ingredients.length>0&&<div style={{display:"flex",gap:4,alignItems:"center",flexWrap:"wrap",justifyContent:"flex-end"}}>
+            {baseServ>0&&<span style={{fontSize:11,color:t.dim,fontWeight:700,marginRight:2}}>Serves</span>}
+            {scaleOpts.map(o=>{const on=o.key===curScale.key;return<button key={o.key} onClick={()=>doScale(o)} disabled={scaling} title={o.orig?"As written":undefined} style={{minWidth:34,padding:"5px 9px",borderRadius:8,border:`1px solid ${on?t.accent:t.bdr}`,background:on?t.acDim:"transparent",color:on?t.accent:t.sub,fontSize:13,fontWeight:700,cursor:scaling?"default":"pointer",fontFamily:FF}}>{o.label}</button>;})}
           </div>}
         </div>
-        {scaling&&<div style={{fontSize:12,color:t.accent,marginBottom:8}}>Scaling amounts…</div>}
-        {!scaling&&scale!==1&&<div style={{fontSize:11,color:t.accent,marginBottom:8}}>Amounts shown for {scale===0.5?"half":`${scale}×`} the recipe.</div>}
+        {scaling&&<div style={{fontSize:12,color:t.accent,marginBottom:8}}>Adjusting amounts…</div>}
+        {!scaling&&!curScale.orig&&<div style={{fontSize:11,color:t.accent,marginBottom:8}}>{baseServ?`Amounts adjusted for ${curScale.label} servings (recipe as written serves ${baseServ}).`:`Amounts shown for ${curScale.label} the recipe.`}</div>}
         <div style={{fontSize:11,color:t.dim,marginBottom:8}}>Tap what you already have — it's skipped when adding to the grocery list.</div>
         {ings.map((x,i)=><button key={i} onClick={()=>setHave(h=>({...h,[i]:!h[i]}))} style={{display:"flex",gap:10,alignItems:"flex-start",width:"100%",textAlign:"left",background:"none",border:"none",borderBottom:`1px solid ${t.bdr}`,padding:"9px 2px",cursor:"pointer",fontFamily:FF}}>
           <span style={{width:18,height:18,borderRadius:5,border:`2px solid ${have[i]?t.success:t.dim}`,background:have[i]?t.success:"transparent",color:"#fff",fontSize:12,lineHeight:"14px",textAlign:"center",flexShrink:0,marginTop:1}}>{have[i]?"✓":""}</span>
@@ -1671,7 +1685,7 @@ async function scanRecipe(images,geminiKey,model){
   const ask=para=>`These photo(s) show ONE recipe — a handwritten recipe card, a cookbook page, or screenshots of a recipe web page (possibly several, in order). Ignore ads, photos, ratings and other page clutter. Read it carefully and extract it.
 Rules:
 - ingredients: one per line, amounts exactly as written; spell out abbreviations (c. → cup, tsp → teaspoon, b. powder → baking powder, br. sugar → brown sugar). If the recipe has sections (e.g. "For the sauce"), prefix each item, e.g. "Sauce: 1 cup cream".
-- steps: ${para?"rewrite every instruction in your own words, one action each":"keep the wording, but split long paragraphs into separate steps"}. EVERY instruction must appear, including oven temperature and bake/cook times (start with "Preheat oven to …" if a temperature is written).
+- steps: ${para?"rewrite every instruction in your own words":"keep the wording"}. Keep each numbered step as ONE step — do not split it into sentences. Only split an unnumbered paragraph that covers several distinct stages. If the method has sections (e.g. "Make the sauce"), start that section's first step with the section name, e.g. "Sauce: Heat oil…". EVERY instruction must appear, including oven temperature and bake/cook times (start with "Preheat oven to …" if a temperature is written).
 - oven: the oven temperature if one is written (e.g. "350°F"), else "".
 - servings: just the number (e.g. "12"), or "".
 - totalTime: only if a total time is stated, e.g. "1 hr", else "".
@@ -1696,11 +1710,21 @@ If there is no recipe in the image reply {"error":"no recipe"}.`;
   throw new Error("Couldn't read that photo — try again with better light, or type it in.");
 }
 async function scaleIngredients(list,factor,geminiKey,model){
-  const text=await geminiText({contents:[{role:"user",parts:[{text:`Multiply every ingredient amount by ${factor} and rewrite each line using sensible kitchen units (e.g. "1 1/2 cups", not "24 tablespoons"). Keep the same order and exactly ${list.length} lines. Lines without an amount stay the same. Reply with ONLY a JSON array of strings.\n${JSON.stringify(list)}`}]}],generationConfig:{temperature:0,maxOutputTokens:2000}},geminiKey,model);
+  const f=Math.round(factor*1000)/1000;
+  const text=await geminiText({contents:[{role:"user",parts:[{text:`Multiply every ingredient amount by ${f} and rewrite each line using sensible kitchen units and practical amounts (e.g. "1 1/2 cups", "2/3 cup", not "24 tablespoons" or "0.67 cup"). Round to amounts you can actually measure: for spoons use 1/8, 1/4, 1/3, 1/2, 2/3, 3/4 or whole; for tiny amounts say "a pinch"; round eggs and whole items to whole numbers. Keep ranges as ranges (e.g. "1/2 to 1 teaspoon" becomes "1/3 to 2/3 teaspoon"). Scale metric amounts in parentheses too. Keep the same order and exactly ${list.length} lines. Lines without an amount stay the same. Reply with ONLY a JSON array of strings.\n${JSON.stringify(list)}`}]}],generationConfig:{temperature:0,maxOutputTokens:2000}},geminiKey,model);
   const a=text.indexOf("["),b=text.lastIndexOf("]");
-  try{const arr=JSON.parse(text.slice(a,b+1));if(Array.isArray(arr)&&arr.length===list.length)return arr.map(String);}catch(e){}
+  try{const arr=JSON.parse(text.slice(a,b+1));if(Array.isArray(arr)&&arr.length===list.length)return arr.map(x=>tidyMeasure(String(x)));}catch(e){}
   throw new Error("Couldn't scale this recipe — try again.");
 }
+// Gemini Flash-Lite still writes unmeasurable spoon amounts ("1/6 teaspoon", "2/3 tablespoon"); convert the common ones.
+const MEASURE_FIXES=[
+  [/(^|[^\d\/ ]|[^\d] )1\/6 (teaspoons?|tsp\.?)(?![a-z])/gi,"1/8 teaspoon"],
+  [/(^|[^\d\/ ]|[^\d] )1\/6 (tablespoons?|tbsp\.?)(?![a-z])/gi,"1/2 teaspoon"],
+  [/(^|[^\d\/ ]|[^\d] )1\/3 (tablespoons?|tbsp\.?)(?![a-z])/gi,"1 teaspoon"],
+  [/(^|[^\d\/ ]|[^\d] )2\/3 (tablespoons?|tbsp\.?)(?![a-z])/gi,"2 teaspoons"],
+  [/(^|[^\d\/ ]|[^\d] )1\/6 cups?(?![a-z])/gi,"2 2/3 tablespoons"],
+];
+const tidyMeasure=s=>MEASURE_FIXES.reduce((acc,[re,to])=>acc.replace(re,(m,pre)=>pre+to),s);
 
 function RecipeEditor({draft,cats,heading,onSave,onCancel}){
   const t=useT(),s=useS();
@@ -1819,6 +1843,293 @@ function Cookbook({recipes,setRecipes,setGrocery,meals,setMeals,geminiKey,gemini
     </div>;
   }
   return<div style={s.overlay} onClick={onClose}><div style={{...s.modal,width:960,maxWidth:"96vw",height:"94vh",maxHeight:"94vh",padding:22,boxSizing:"border-box"}} onClick={e=>e.stopPropagation()}>{body}</div></div>;
+}
+
+// ═════════════════ WEEKLY DINNER PLANNER ═════════════════════════════
+// Plans a Sat→Fri week of dinners (the family shops Friday evening) from the cookbook plus a few
+// new web recipes, around busy evenings, then builds a merged grocery list.
+// Planned dinners are saved by date in hl4_mealPlan {"YYYY-MM-DD": "title"}; Homelight moves each
+// one into the weekday-keyed hl4_meals once it is within the next 7 days (see applyMealPlan).
+const MEAL_PREFS_DEFAULT={nights:5,family:4,busy:[0,2,3,5,6],newIdeas:2,venison:true};
+const planWeekStart=(offsetWeeks=0)=>{const d=new Date();d.setHours(0,0,0,0);const sat=d.getDay()===6?d:addD(d,(6-d.getDay()+7)%7);return addD(sat,offsetWeeks*7);};
+const shortDay=d=>`${DAYS_F[d.getDay()].slice(0,3)} ${MO[d.getMonth()].slice(0,3)} ${d.getDate()}`;
+// Evening = anything overlapping 4–8 PM that isn't an all-day event.
+function eveningEvents(events,date){
+  const k=dkey(date);
+  return(events||[]).filter(e=>{if(e.date!==k||(e.duration||0)>=24)return false;const st=(e.hour||0)*60+(e.minute||0),en=st+Math.round((e.duration||1)*60);return st<20*60&&en>16*60;});
+}
+function applyMealPlan(plan,setPlan,setMeals){
+  if(!plan||!Object.keys(plan).length)return;
+  const today=new Date();today.setHours(0,0,0,0);
+  const put={},keep={};let changed=false;
+  Object.entries(plan).forEach(([k,title])=>{const p=k.split("-"),d=new Date(+p[0],+p[1]-1,+p[2]);const days=Math.round((d-today)/86400000);
+    if(days<0){changed=true;return;}
+    if(days<=6){put[d.getDay()]=title;changed=true;}else keep[k]=title;});
+  if(!changed)return;
+  if(Object.keys(put).length)setMeals(prev=>{const n={...prev};Object.entries(put).forEach(([dk,title])=>{n[dk]={...(n[dk]||{}),dinner:title};});return n;});
+  setPlan(keep);
+}
+// fixed: {dateKey: "label"} for days the family already chose; the AI plans around them.
+async function aiPlanWeek({days,recipes,history,prefs,fixed={},geminiKey,geminiModel}){
+  const book=recipes.slice(0,120).map(r=>`${r.id} | ${r.name} | ${r.category||"-"} | ${r.totalTime||"?"} | serves ${r.servings||"?"}${r.fav?" | ★ favorite":""}`).join("\n")||"(empty)";
+  const dayLines=days.map(d=>`${d.key} ${DAYS_F[d.date.getDay()]}: ${d.busy?`BUSY evening${d.reasons.length?` (${d.reasons.join(", ")})`:""}`:"free evening"}${fixed[d.key]?` — ALREADY CHOSEN by the family: ${fixed[d.key]} (keep it; don't plan this day)`:""}`).join("\n");
+  const recent=(history||[]).flatMap(h=>h.dinners||[]).slice(-21).join("; ")||"none";
+  const leftovers=7-prefs.nights;
+  const prompt=`You plan family dinners for a family of ${prefs.family}. Plan these 7 days:\n${dayLines}\n\nFamily cookbook (id | name | category | time | serves):\n${book}\n\nRecently eaten (avoid repeating): ${recent}\n\nRules:\n- Exactly ${prefs.nights} "cook" nights and ${leftovers} "leftovers" night(s).\n- Each leftovers night must come right after a cook night, and that cook night gets "makeExtra": true. Put leftovers nights on BUSY evenings when possible.\n- On BUSY evenings that are cook nights, choose quick meals (about 30 minutes or less) or slow-cooker / make-ahead meals. Never put a recipe that takes over 45 minutes of active cooking on a BUSY evening (slow-cooker is fine) — save longer recipes, even favorites, for free evenings.\n- Use cookbook recipes (by id), preferring ★ favorites and dinner-type dishes; skip desserts, drinks and snacks.\n- Include exactly ${prefs.newIdeas} new dish idea(s) not in the cookbook${recipes.length<prefs.nights?`, plus as many extra new ideas as needed because the cookbook is small`:""}. A new idea is a short, searchable dish name (e.g. "sheet pan chicken fajitas"); make busy-night ideas quick.\n- Vary proteins and cuisines; don't serve the same main protein two nights in a row.${prefs.venison?"\n- This family uses deer meat (venison) in place of beef. Beef dishes are welcome; favor ones where venison works well (chili, tacos, spaghetti and meatballs, stews, burgers, stroganoff, roasts) over dishes that depend on fatty beef cuts.":""}\nReply with ONLY JSON, no markdown fences:\n{"days":[{"date":"YYYY-MM-DD","kind":"cook","recipeId":"id from cookbook or empty","newIdea":"dish name or empty","makeExtra":false,"note":"few words why"}]}\nFor leftovers nights use {"date":"...","kind":"leftovers","recipeId":"","newIdea":"","makeExtra":false,"note":""}.`;
+  for(let attempt=0;attempt<2;attempt++){
+    const text=await geminiText({contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{temperature:attempt?0.8:0.6,maxOutputTokens:3000}},geminiKey,geminiModel);
+    const a=text.indexOf("{"),b=text.lastIndexOf("}");if(a<0||b<=a)continue;
+    try{
+      const out=JSON.parse(text.slice(a,b+1)).days||[];
+      const byDate={};out.forEach(x=>{if(x&&x.date)byDate[x.date]=x;});
+      return days.map(d=>{const x=byDate[d.key]||{};const r=recipes.find(rr=>rr.id===x.recipeId);
+        if(x.kind==="leftovers")return{key:d.key,kind:"leftovers",makeExtra:false,note:""};
+        if(r)return{key:d.key,kind:"book",recipeId:r.id,makeExtra:!!x.makeExtra,note:x.note||""};
+        if(x.newIdea)return{key:d.key,kind:"new",idea:String(x.newIdea),makeExtra:!!x.makeExtra,note:x.note||"",options:[],opt:0};
+        return{key:d.key,kind:"leftovers",makeExtra:false,note:""};});
+    }catch(e){}
+  }
+  throw new Error("Couldn't make a plan — try again.");
+}
+async function aiGroceryList({meals,current,family,venison,geminiKey,geminiModel}){
+  // Meals typed in by hand have no recipe, so ask for that dish's usual ingredients instead.
+  const blocks=meals.map(m=>m.ingredients.length?`## ${m.title} — multiply amounts by ${m.factor}\n${m.ingredients.join("\n")}`:`## ${m.title} — no recipe: include the usual ingredients to make this dish for ${family} people${m.factor>=2?" (double batch for leftovers)":""}`).join("\n\n");
+  const have=current.length?current.join("; "):"nothing";
+  const prompt=`Write the grocery SHOPPING list a person would take to the store to cook these recipes for a family of ${family}. Scale each recipe by its factor, then combine everything into one list.
+How to write each item — the way you'd BUY it, never as recipe measurements:
+- NEVER use decimals. Round UP to what the store sells.
+- Produce as whole items or bunches: "2 cups chopped onion" → "2 yellow onions"; lemon juice → "1 lemon"; cilantro/coriander leaves → "1 bunch cilantro"; "3 bell peppers".
+- Meat in pounds rounded up to the nearest 1/2 lb: "2 lbs boneless chicken thighs".
+- Dairy by container: "1 pint heavy cream", "1 (16 oz) tub plain Greek yogurt", "1 (8 oz) block cheddar".
+- Canned/jarred goods by can or jar: "2 (14 oz) cans crushed tomatoes", "1 jar ginger garlic paste".
+- Spices and seasonings: name only, no amount ("garam masala", "turmeric"), listed once.
+- Bread by package: "1 pack hoagie rolls".
+- Each ingredient appears ONCE: merge the same ingredient from different recipes (salt once, olive oil once, all onions in one line).
+- Leave out water. Leave out anything already on the current list: ${have}.${venison?`
+- This family uses deer meat from their freezer instead of beef: write any beef as venison with "(from freezer)", e.g. "2 lbs ground venison (from freezer)", section meat, and set "staple": true.`:""}
+Store section is one of: produce, dairy, meat, bakery, frozen, pantry, beverages, other. "staple": true for things most kitchens already have (salt, pepper, cooking oils, butter, flour, sugar, dried spices and seasonings).
+Example of the style: [{"text":"2 yellow onions","section":"produce","staple":false},{"text":"2 lbs boneless chicken thighs","section":"meat","staple":false},{"text":"1 pint heavy cream","section":"dairy","staple":false},{"text":"garam masala","section":"pantry","staple":true}]
+Reply with ONLY a JSON array, no markdown fences.
+
+${blocks}`;
+  for(let attempt=0;attempt<2;attempt++){
+    const text=await geminiText({contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{temperature:0.2,maxOutputTokens:6000}},geminiKey,geminiModel);
+    const a=text.indexOf("["),b=text.lastIndexOf("]");if(a<0||b<=a)continue;
+    try{const arr=JSON.parse(text.slice(a,b+1));const secs=GSECTIONS.map(s=>s.k);
+      const items=arr.filter(x=>x&&x.text).map(x=>({text:String(x.text).trim(),section:secs.includes(x.section)?x.section:"other",staple:!!x.staple}));
+      if(items.length)return items;}catch(e){}
+  }
+  throw new Error("Couldn't build the grocery list — try again.");
+}
+
+function MealPlanner({events,recipes,setRecipes,setMealPlan,mealHistory,setMealHistory,grocery,setGrocery,prefs,setPrefs,geminiKey,geminiModel,onClose}){
+  const t=useT(),s=useS();
+  const P={...MEAL_PREFS_DEFAULT,...(prefs||{})};
+  const setP=patch=>setPrefs({...P,...patch});
+  const[weekOff,setWeekOff]=useState(0);
+  const[picks,setPicks]=useState({}); // {dateKey: "r:<id>" | "t:<typed meal>" | "left" | "out"} — the family's own choices
+  const[stage,setStage]=useState("setup"); // setup | planning | review | listing | grocery | done
+  const[err,setErr]=useState("");
+  const[plan,setPlan]=useState([]);
+  const[saveNew,setSaveNew]=useState(true);
+  const[items,setItems]=useState([]);
+  const[pick,setPick]=useState({});
+  const[doneMsg,setDoneMsg]=useState("");
+  const noAI=!geminiKey&&!GEMINI_PROXY;
+  const start=planWeekStart(weekOff);
+  const days=Array.from({length:7},(_,i)=>{const date=addD(start,i);const evs=eveningEvents(events,date);return{date,key:dkey(date),busy:P.busy.includes(date.getDay())||evs.length>0,reasons:evs.map(e=>`${e.title} ${fmtT(e.hour,e.minute||0)}`)};});
+  const recipeFor=row=>row.kind==="book"?(()=>{const r=recipes.find(x=>x.id===row.recipeId);return r?{...recipeToView(r),servings:r.servings||""}:null;})():row.kind==="new"?row.options[row.opt]||null:null;
+  const pickToRow=(key,v)=>v.startsWith("r:")?{key,kind:"book",recipeId:v.slice(2),makeExtra:false,note:"your pick",mine:true}
+    :v.startsWith("t:")?{key,kind:"typed",text:v.slice(2),makeExtra:false,note:"",mine:true}
+    :v==="left"?{key,kind:"leftovers",makeExtra:false,note:"",mine:true}:{key,kind:"out",makeExtra:false,note:"",mine:true};
+  const pickLabel=v=>v.startsWith("r:")?(recipes.find(x=>x.id===v.slice(2))?.name||"a cookbook recipe"):v.startsWith("t:")?v.slice(2):v==="left"?"leftovers":"eating out / free night";
+  // Shared dropdown handler: "__type" asks for a typed-in meal.
+  const askTyped=()=>{const n=(prompt("What's for dinner that night?")||"").trim();return n?`t:${n}`:null;};
+  const titleFor=(row,i)=>{
+    if(row.kind==="out")return"Eat out / free night";
+    if(row.kind==="typed")return row.text;
+    if(row.kind==="leftovers"){for(let j=i-1;j>=0;j--){if(plan[j].kind==="typed")return`Leftovers – ${plan[j].text}`;const r=recipeFor(plan[j]);if(r)return`Leftovers – ${r.title}`;}return"Leftovers";}
+    const r=recipeFor(row);return r?r.title:row.kind==="new"?row.idea:"?";
+  };
+  const makePlan=async()=>{
+    setErr("");setStage("planning");
+    try{
+      const mine=days.map(d=>picks[d.key]?pickToRow(d.key,picks[d.key]):null);
+      let rows;
+      if(mine.every(Boolean))rows=mine; // family picked every night — no AI planning needed
+      else{
+        const fixed={};days.forEach(d=>{if(picks[d.key])fixed[d.key]=pickLabel(picks[d.key]);});
+        rows=(await aiPlanWeek({days,recipes,history:mealHistory,prefs:P,fixed,geminiKey,geminiModel})).map((r,i)=>mine[i]||r);
+      }
+      // A leftovers night means the meal before it should be a double batch.
+      rows=rows.map((r,i)=>{const nx=rows[i+1];return nx&&nx.kind==="leftovers"&&["book","new","typed"].includes(r.kind)?{...r,makeExtra:true}:r;});
+      const busyKeys=new Set(days.filter(d=>d.busy).map(d=>d.key));
+      // Fetch real recipes for the new ideas one at a time (parallel calls trip the free per-minute
+      // limit); each search gives up to 3 options to cycle through.
+      const filled=[];
+      for(const row of rows){
+        if(row.kind!=="new"){filled.push(row);continue;}
+        try{const opts=await searchRecipes(busyKeys.has(row.key)?`quick ${row.idea}`:row.idea,geminiKey,geminiModel);filled.push({...row,options:opts,opt:0});}
+        catch(e){filled.push({...row,options:[],opt:0});}
+      }
+      setPlan(filled);setStage("review");
+    }catch(e){setErr(e.message);setStage("setup");}
+  };
+  const setRow=(i,patch)=>setPlan(p=>p.map((r,j)=>j===i?{...r,...patch}:r));
+  const changeRow=(i,v)=>{
+    if(v==="__type"){const tv=askTyped();if(tv)setRow(i,{kind:"typed",text:tv.slice(2)});return;}
+    if(v==="left")setRow(i,{kind:"leftovers",makeExtra:false});
+    else if(v==="out")setRow(i,{kind:"out",makeExtra:false});
+    else if(v.startsWith("r:"))setRow(i,{kind:"book",recipeId:v.slice(2)});
+  };
+  const usePlan=async()=>{
+    // 1) save dinners by date, 2) save new recipes, 3) remember for variety, 4) build grocery list
+    const dinners={};plan.forEach((row,i)=>{dinners[row.key]=titleFor(row,i);});
+    setMealPlan(prev=>({...(prev||{}),...dinners}));
+    setMealHistory(prev=>[...(prev||[]).filter(h=>h.week!==days[0].key),{week:days[0].key,dinners:plan.map((r,i)=>titleFor(r,i)).filter(x=>!/^Leftovers|^Eat out/.test(x))}].slice(-6));
+    if(saveNew){
+      const fresh=plan.filter(r=>r.kind==="new"&&r.options[r.opt]).map(r=>r.options[r.opt]).filter(r=>!recipes.some(x=>x.name.toLowerCase()===r.title.toLowerCase()));
+      if(fresh.length)setRecipes(prev=>[...prev,...fresh.map(r=>({id:mkId(),name:r.title,ingredients:r.ingredients,steps:r.steps,source:r.source||"",servings:r.servings||"",totalTime:r.totalTime||"",category:"Dinner",createdAt:Date.now()}))]);
+    }
+    const cooks=plan.map(row=>({row,r:recipeFor(row)})).filter(x=>(x.r&&x.r.ingredients?.length)||x.row.kind==="typed");
+    if(!cooks.length){setDoneMsg("Plan saved.");setStage("done");return;}
+    setStage("listing");setErr("");
+    try{
+      const meals=cooks.map(({row,r})=>{
+        if(row.kind==="typed")return{title:row.text,ingredients:[],factor:row.makeExtra?2:1};
+        const base=parseInt((String(r.servings||"").match(/\d+/)||[])[0],10)||0;const f=(base?P.family/base:1)*(row.makeExtra?2:1);return{title:r.title,ingredients:r.ingredients,factor:Math.round(f*100)/100};});
+      const list=await aiGroceryList({meals,current:grocery.filter(g=>!g.done).map(g=>g.text),family:P.family,venison:P.venison,geminiKey,geminiModel});
+      setItems(list);const pk={};list.forEach((x,i)=>{pk[i]=!x.staple;});setPick(pk);setStage("grocery");
+    }catch(e){setErr(e.message);setDoneMsg("Plan saved, but the grocery list failed.");setStage("done");}
+  };
+  const addItems=()=>{
+    const add=items.filter((_,i)=>pick[i]).map(x=>({id:mkId(),text:x.text,done:false,section:x.section}));
+    if(add.length)setGrocery(prev=>[...prev,...add]);
+    setDoneMsg(`Plan saved and ${add.length} item${add.length===1?"":"s"} added to the grocery list. Happy shopping!`);setStage("done");
+  };
+  const chip=on=>({padding:"8px 14px",borderRadius:10,border:`1px solid ${on?t.accent:t.bdr}`,background:on?t.acDim:"transparent",color:on?t.accent:t.sub,fontSize:14,fontWeight:700,cursor:"pointer",fontFamily:FF,minWidth:44});
+  const head=(title,back)=><div style={{display:"flex",alignItems:"center",gap:10,marginBottom:16}}>
+    {back&&<button onClick={back} style={{background:"none",border:"none",color:t.accent,fontSize:13,fontWeight:700,cursor:"pointer",padding:"4px 0",fontFamily:FF}}>‹ Back</button>}
+    <div style={{flex:1,fontSize:20,fontWeight:800,color:t.text}}>{title}</div>
+    <button onClick={onClose} style={{background:"none",border:"none",color:t.dim,fontSize:24,cursor:"pointer",lineHeight:1}}>×</button>
+  </div>;
+  const weekLabel=`${shortDay(days[0].date)} – ${shortDay(days[6].date)}`;
+  let body;
+  if(stage==="setup"||stage==="planning"){
+    body=<div>
+      {head("✨ Plan the Week")}
+      <label style={s.lbl}>Week</label>
+      <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:16}}>
+        <button onClick={()=>setWeekOff(w=>Math.max(0,w-1))} disabled={weekOff===0} style={{...chip(false),color:weekOff===0?t.dim:t.accent}}>‹</button>
+        <div style={{flex:1,textAlign:"center",fontSize:15,fontWeight:700,color:t.text}}>{weekLabel}</div>
+        <button onClick={()=>setWeekOff(w=>w+1)} style={chip(false)}>›</button>
+      </div>
+      <div style={{fontSize:12,color:t.sub,marginTop:-8,marginBottom:16,lineHeight:1.5,textAlign:"center"}}>🛒 Plan before you shop — groceries for these dinners go on your {shortDay(addD(days[0].date,-1))} list.</div>
+      <label style={s.lbl}>Dinners to cook</label>
+      <div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:6}}>{[3,4,5,6,7].map(n=><button key={n} onClick={()=>setP({nights:n})} style={chip(P.nights===n)}>{n}</button>)}</div>
+      <div style={{fontSize:12,color:t.dim,marginBottom:16}}>{P.nights<7?`${7-P.nights} leftover night${7-P.nights>1?"s":""} — the meal before makes a double batch.`:"No leftover nights."}</div>
+      <label style={s.lbl}>Family size</label>
+      <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:16}}>
+        <button onClick={()=>setP({family:Math.max(1,P.family-1)})} style={chip(false)}>−</button>
+        <div style={{fontSize:16,fontWeight:700,color:t.text,minWidth:70,textAlign:"center"}}>{P.family} people</div>
+        <button onClick={()=>setP({family:Math.min(12,P.family+1)})} style={chip(false)}>+</button>
+      </div>
+      <label style={s.lbl}>Busy evenings (quick meals or leftovers)</label>
+      <div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:8}}>{[6,0,1,2,3,4,5].map(dk=><button key={dk} onClick={()=>setP({busy:P.busy.includes(dk)?P.busy.filter(x=>x!==dk):[...P.busy,dk]})} style={chip(P.busy.includes(dk))}>{DAYS_F[dk].slice(0,3)}</button>)}</div>
+      {days.some(d=>d.reasons.length)&&<div style={{fontSize:12,color:t.sub,marginBottom:16,lineHeight:1.6}}>Also busy from the calendar: {days.filter(d=>d.reasons.length).map(d=>`${DAYS_F[d.date.getDay()].slice(0,3)} (${d.reasons.join(", ")})`).join(" · ")}</div>}
+      <label style={{...s.lbl,marginTop:8}}>New recipe ideas from the web</label>
+      <div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:16}}>{[0,1,2,3].map(n=><button key={n} onClick={()=>setP({newIdeas:n})} style={chip(P.newIdeas===n)}>{n}</button>)}</div>
+      <label style={{display:"flex",alignItems:"flex-start",gap:10,cursor:"pointer",marginBottom:20}}>
+        <input type="checkbox" checked={!!P.venison} onChange={e=>setP({venison:e.target.checked})} style={{width:20,height:20,marginTop:1,flexShrink:0}}/>
+        <span><span style={{fontSize:14,fontWeight:700,color:t.text}}>🦌 We use deer meat instead of beef</span><br/><span style={{fontSize:12,color:t.dim}}>Beef shows on the grocery list as venison "(from freezer)", unticked.</span></span>
+      </label>
+      <label style={s.lbl}>Your picks (optional)</label>
+      <div style={{fontSize:12,color:t.dim,marginBottom:8,lineHeight:1.5}}>Already know some dinners? Set them here and the planner fills in only the rest.</div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(200px,1fr))",gap:8,marginBottom:20}}>
+        {days.map(d=>{const v=picks[d.key]||"";return<div key={d.key} style={{display:"flex",alignItems:"center",gap:8}}>
+          <div style={{width:40,fontSize:13,fontWeight:700,color:d.busy?"#F59E0B":t.text,flexShrink:0}}>{DAYS_F[d.date.getDay()].slice(0,3)}</div>
+          <select value={v} onChange={e=>{let nv=e.target.value;if(nv==="__type")nv=askTyped();if(nv===null)return;setPicks(p=>{const n={...p};if(nv)n[d.key]=nv;else delete n[d.key];return n;});}} style={{...s.sel,marginBottom:0,fontSize:12,padding:"7px 8px",flex:1,minWidth:0,color:v?t.text:t.dim}}>
+            <option value="">✨ Let the planner pick</option>
+            {v.startsWith("t:")&&<option value={v}>✏️ {v.slice(2)}</option>}
+            {recipes.map(x=><option key={x.id} value={`r:${x.id}`}>{x.fav?"★ ":""}{x.name}</option>)}
+            <option value="__type">✏️ Something else…</option>
+            <option value="left">🍲 Leftovers</option>
+            <option value="out">🍽 Eat out / free night</option>
+          </select>
+        </div>;})}
+      </div>
+      {recipes.length<P.nights&&<div style={{fontSize:12,color:t.dim,marginBottom:12}}>Your cookbook has {recipes.length} recipe{recipes.length===1?"":"s"}, so the rest of the week will be new ideas.</div>}
+      {err&&<div style={{padding:"10px 14px",borderRadius:10,background:t.dangerDim,color:t.danger,fontSize:13,marginBottom:12}}>{err}</div>}
+      <button onClick={makePlan} disabled={stage==="planning"||noAI} style={{...s.btnP,width:"100%",flex:"none",padding:"14px 0",fontSize:15}}>{stage==="planning"?"Planning your week and finding recipes… this can take up to a minute":days.every(d=>picks[d.key])?"✓ Use my picks":"✨ Plan my week"}</button>
+      {noAI&&<div style={{fontSize:12,color:t.danger,marginTop:10}}>The planner uses Gemini. Add a key in Settings ⚙ → AI Assistant.</div>}
+    </div>;
+  }else if(stage==="review"){
+    body=<div>
+      {head(`Dinners · ${weekLabel}`,()=>setStage("setup"))}
+      {plan.map((row,i)=>{const d=days[i],r=recipeFor(row),title=titleFor(row,i);
+        const tag=row.kind==="book"?(recipes.find(x=>x.id===row.recipeId)?.fav?"★ Favorite":"📖 Cookbook"):row.kind==="new"?`✨ New${r?.source?` · ${r.source}`:""}`:row.kind==="typed"?"✏️ Your pick":row.kind==="leftovers"?"🍲 Leftovers":"🍽 Free night";
+        const val=row.kind==="book"?`r:${row.recipeId}`:row.kind==="leftovers"?"left":row.kind==="out"?"out":row.kind==="typed"?"typed":"new";
+        return<div key={row.key} style={{...s.crd,display:"flex",gap:12,alignItems:"flex-start",flexWrap:"wrap"}}>
+          <div style={{width:74,flexShrink:0}}>
+            <div style={{fontSize:15,fontWeight:800,color:t.text}}>{DAYS_F[d.date.getDay()].slice(0,3)}</div>
+            <div style={{fontSize:11,color:t.dim}}>{MO[d.date.getMonth()].slice(0,3)} {d.date.getDate()}</div>
+            {d.busy&&<div style={{fontSize:10,fontWeight:700,color:"#F59E0B",marginTop:3}}>BUSY</div>}
+          </div>
+          <div style={{flex:"1 1 200px",minWidth:0}}>
+            <div style={{fontSize:15,fontWeight:700,color:t.text,lineHeight:1.3}}>{title}</div>
+            <div style={{fontSize:11,color:t.sub,marginTop:3}}>{[tag,r?.totalTime,row.note].filter(Boolean).join(" · ")}</div>
+            {d.reasons.length>0&&<div style={{fontSize:11,color:t.dim,marginTop:2}}>{d.reasons.join(", ")}</div>}
+            {row.kind==="new"&&!r&&<div style={{fontSize:11,color:t.danger,marginTop:3}}>Couldn't find a recipe for this — pick something else.</div>}
+            {(row.kind==="book"||row.kind==="new"||row.kind==="typed")&&<button onClick={()=>setRow(i,{makeExtra:!row.makeExtra})} style={{marginTop:6,padding:"3px 9px",borderRadius:8,border:`1px solid ${row.makeExtra?t.success:t.bdr}`,background:row.makeExtra?t.success+"22":"transparent",color:row.makeExtra?t.success:t.dim,fontSize:11,fontWeight:700,cursor:"pointer",fontFamily:FF}}>{row.makeExtra?"✓ Double batch for leftovers":"Make a double batch?"}</button>}
+          </div>
+          <div style={{display:"flex",flexDirection:"column",gap:6,flex:"0 1 190px"}}>
+            <select value={val} onChange={e=>changeRow(i,e.target.value)} style={{...s.sel,marginBottom:0,fontSize:12,padding:"7px 10px"}}>
+              {row.kind==="new"&&<option value="new">✨ {r?.title||row.idea}</option>}
+              {row.kind==="typed"&&<option value="typed">✏️ {row.text}</option>}
+              {recipes.map(x=><option key={x.id} value={`r:${x.id}`}>{x.fav?"★ ":""}{x.name}</option>)}
+              <option value="__type">✏️ Something else…</option>
+              <option value="left">🍲 Leftovers</option>
+              <option value="out">🍽 Eat out / free night</option>
+            </select>
+            {row.kind==="new"&&row.options.length>1&&<button onClick={()=>setRow(i,{opt:(row.opt+1)%row.options.length})} style={{padding:"6px 10px",borderRadius:8,border:`1px solid ${t.bdr}`,background:"transparent",color:t.accent,fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:FF}}>↻ Another option ({row.opt+1}/{row.options.length})</button>}
+          </div>
+        </div>;})}
+      {plan.some(r=>r.kind==="new"&&r.options[r.opt])&&<label style={{display:"flex",alignItems:"center",gap:10,fontSize:13,color:t.sub,margin:"6px 0 14px",cursor:"pointer"}}><input type="checkbox" checked={saveNew} onChange={e=>setSaveNew(e.target.checked)} style={{width:18,height:18}}/>Save the new recipes to the cookbook</label>}
+      <div style={{display:"flex",gap:8}}>
+        <button onClick={makePlan} style={s.btnS}>↻ Re-plan</button>
+        <button onClick={usePlan} style={s.btnP}>✓ Use this plan</button>
+      </div>
+    </div>;
+  }else if(stage==="listing"){
+    body=<div>{head("🛒 Grocery List")}<div style={{...s.crd,textAlign:"center",padding:32,color:t.sub,fontSize:14}}>Combining ingredients for {P.family}… a few seconds</div></div>;
+  }else if(stage==="grocery"){
+    const n=items.filter((_,i)=>pick[i]).length;
+    body=<div>
+      {head("🛒 Grocery List")}
+      <div style={{fontSize:13,color:t.sub,marginBottom:12,lineHeight:1.5}}>Scaled for {P.family} (double batches included) and merged. Untick anything you already have — staples start unticked.</div>
+      {GSECTIONS.map(sec=>{const rows=items.map((x,i)=>({x,i})).filter(({x})=>x.section===sec.k);if(!rows.length)return null;
+        return<div key={sec.k} style={{marginBottom:12}}>
+          <div style={{...s.secT,marginBottom:6}}>{sec.i} {sec.l}</div>
+          {rows.map(({x,i})=><label key={i} style={{display:"flex",alignItems:"center",gap:10,padding:"7px 2px",borderBottom:`1px solid ${t.bdr}`,cursor:"pointer"}}>
+            <input type="checkbox" checked={!!pick[i]} onChange={e=>setPick(p=>({...p,[i]:e.target.checked}))} style={{width:18,height:18,flexShrink:0}}/>
+            <span style={{fontSize:14,color:pick[i]?t.text:t.dim}}>{x.text}{x.staple&&<span style={{fontSize:10,color:t.dim}}> · staple</span>}</span>
+          </label>)}
+        </div>;})}
+      <div style={{display:"flex",gap:8,marginTop:8}}>
+        <button onClick={()=>{setDoneMsg("Plan saved. No grocery items added.");setStage("done");}} style={s.btnS}>Skip</button>
+        <button onClick={addItems} style={s.btnP}>Add {n} item{n===1?"":"s"} to grocery list</button>
+      </div>
+    </div>;
+  }else{
+    body=<div>
+      {head("✓ All set")}
+      <div style={{...s.crd,fontSize:15,color:t.text,lineHeight:1.6,padding:20}}>{doneMsg}</div>
+      {err&&<div style={{fontSize:12,color:t.danger,marginBottom:12}}>{err}</div>}
+      <div style={{fontSize:13,color:t.sub,marginBottom:16,lineHeight:1.6}}>Dinners show up in the Meals tab as their day comes within the next week.</div>
+      <button onClick={onClose} style={{...s.btnP,width:"100%",flex:"none"}}>Done</button>
+    </div>;
+  }
+  return<div style={s.overlay} onClick={onClose}><div style={{...s.modal,width:720,maxWidth:"96vw",maxHeight:"94vh",padding:22}} onClick={e=>e.stopPropagation()}>{body}</div></div>;
 }
 
 // ═════════════════ CONTACTS WIDGET ═══════════════════════════════════
@@ -2376,6 +2687,12 @@ function Homelight(){
   const handleQuickPhoto=e=>{Array.from(e.target.files||[]).forEach(file=>{if(!file.type.startsWith("image/"))return;const reader=new FileReader();reader.onload=ev=>{setPhotos(prev=>[...prev,ev.target.result]);};reader.readAsDataURL(file);});e.target.value="";};
   const[rewards,setRewards]=useP("rewards",{stars:{},prizes:[]});
   const[recipes,setRecipes]=useP("recipes",[]);
+  const[mealPlan,setMealPlan]=useP("mealPlan",{});
+  const[mealPlanPrefs,setMealPlanPrefs]=useP("mealPlanPrefs",MEAL_PREFS_DEFAULT);
+  const[mealHistory,setMealHistory]=useP("mealHistory",[]);
+  const[showPlanner,setShowPlanner]=useState(false);
+  // Move planned dinners (stored by date) into the weekday Meals slots once they're within 7 days.
+  useEffect(()=>{applyMealPlan(mealPlan,setMealPlan,setMeals);},[mealPlan,time.getDate()]);
   const[contacts,setContacts]=useP("contacts",[]);
   const[homework,setHomework]=useP("homework",[]);
   const[forecast,setForecast]=useP("forecast",[]);
@@ -2551,7 +2868,7 @@ function Homelight(){
               {sideTab==="today"&&<TodayPanel events={visibleEvents} todos={todos} setTodos={setTodos} members={members} rewards={rewards} setRewards={setRewards} homework={homework} onAddToday={()=>{setSel(new Date());setModal("add");setPanel("main");}}/>}
               {sideTab==="tasks"&&<FamilyTasks items={todos} setItems={setTodos} members={members} rewards={rewards} setRewards={setRewards} homework={homework} setHomework={setHomework} vacationMode={vacationMode}/>}
               {sideTab==="grocery"&&<GroceryList items={grocery} setItems={setGrocery}/>}
-              {sideTab==="meals"&&<Meals onFindRecipe={()=>setRecipeUI({query:""})} onOpenCookbook={()=>setCookbook({})} meals={meals} setMeals={setMeals} recipes={recipes} setRecipes={setRecipes} grocery={grocery} setGrocery={setGrocery} geminiKey={geminiKey} geminiModel={geminiModel}/>}
+              {sideTab==="meals"&&<Meals onFindRecipe={()=>setRecipeUI({query:""})} onOpenCookbook={()=>setCookbook({})} onPlanWeek={()=>setShowPlanner(true)} pendingPlan={Object.keys(mealPlan||{}).length} meals={meals} setMeals={setMeals} recipes={recipes} setRecipes={setRecipes} grocery={grocery} setGrocery={setGrocery} geminiKey={geminiKey} geminiModel={geminiModel}/>}
               {sideTab==="rewards"&&<RewardsPanel members={members} rewards={rewards} setRewards={setRewards}/>}
             </div>
             <ContactsWidget contacts={contacts}/>
@@ -2564,7 +2881,8 @@ function Homelight(){
       </div>
       {modal&&<EventModal event={modal==="add"?null:modal} sel={sel} defaultHour={addHour} onClose={()=>{editOneRef.current=null;setModal(null);}} onSave={ev=>{if(editOneRef.current){const{masterId,date}=editOneRef.current;const master=events.find(e=>e.id===masterId);if(master)saveEvent({...master,exdates:[...(master.exdates||[]),date]});editOneRef.current=null;}saveEvent(ev);}} onDelete={deleteEvent}/>}
       {recurChoice&&<div style={{position:"fixed",inset:0,zIndex:60,background:"rgba(0,0,0,0.6)",backdropFilter:"blur(14px)",display:"flex",alignItems:"center",justifyContent:"center"}} onClick={()=>setRecurChoice(null)}><div style={{background:t.card,borderRadius:20,padding:28,width:"min(400px,90vw)",border:`1px solid ${t.bdr}`}} onClick={e=>e.stopPropagation()}><div style={{fontSize:18,fontWeight:700,color:t.text,marginBottom:6}}>Recurring Event</div><div style={{fontSize:13,color:t.sub,marginBottom:22}}>"{recurChoice.title}" · {recurChoice.date}</div><div style={{display:"flex",gap:8}}><button style={{flex:1,padding:"11px 0",borderRadius:10,border:`1px solid ${t.bdr}`,background:"transparent",color:t.sub,fontSize:13,fontWeight:500,cursor:"pointer",fontFamily:FF}} onClick={()=>setRecurChoice(null)}>Cancel</button><button style={{flex:1,padding:"11px 0",borderRadius:10,border:`1px solid ${t.bdr}`,background:"transparent",color:t.text,fontSize:13,fontWeight:600,cursor:"pointer",fontFamily:FF}} onClick={()=>{const master=events.find(e=>e.id===recurChoice._masterId);if(master){setSel(new Date(master.date+"T12:00:00"));setModal(master);}setRecurChoice(null);}}>All Events</button><button style={{flex:1,padding:"11px 0",borderRadius:10,border:"none",background:t.accent,color:t.acText,fontSize:13,fontWeight:700,cursor:"pointer",fontFamily:FF}} onClick={()=>{editOneRef.current={masterId:recurChoice._masterId,date:recurChoice.date};setSel(new Date(recurChoice.date+"T12:00:00"));setModal({...recurChoice,id:mkId(),_masterId:undefined,repeat:null});setRecurChoice(null);}}>Just This One</button></div></div></div>}
-      {showVoice&&<VoiceAssistant events={visibleEvents} todos={todos} geminiKey={geminiKey} geminiModel={geminiModel} onClose={()=>setShowVoice(false)} onProposeEvent={ev=>{setShowVoice(false);const p=ev.date.split("-");setSel(new Date(+p[0],+p[1]-1,+p[2]));setModal({...ev,_draft:true});}} onAddTodo={onAddTodo} onAddGrocery={onAddGrocery} onFindRecipe={q=>{setShowVoice(false);setRecipeUI({query:q});}} recipes={recipes} onOpenCookbook={name=>{setShowVoice(false);openCookbook(name);}}/>}
+      {showVoice&&<VoiceAssistant events={visibleEvents} todos={todos} geminiKey={geminiKey} geminiModel={geminiModel} onClose={()=>setShowVoice(false)} onProposeEvent={ev=>{setShowVoice(false);const p=ev.date.split("-");setSel(new Date(+p[0],+p[1]-1,+p[2]));setModal({...ev,_draft:true});}} onAddTodo={onAddTodo} onAddGrocery={onAddGrocery} onFindRecipe={q=>{setShowVoice(false);setRecipeUI({query:q});}} recipes={recipes} onOpenCookbook={name=>{setShowVoice(false);openCookbook(name);}} onPlanWeek={()=>{setShowVoice(false);setShowPlanner(true);}}/>}
+      {showPlanner&&<MealPlanner events={visibleEvents} recipes={recipes} setRecipes={setRecipes} setMealPlan={setMealPlan} mealHistory={mealHistory} setMealHistory={setMealHistory} grocery={grocery} setGrocery={setGrocery} prefs={mealPlanPrefs} setPrefs={setMealPlanPrefs} geminiKey={geminiKey} geminiModel={geminiModel} onClose={()=>setShowPlanner(false)}/>}
       {recipeUI&&<RecipeFinder initialQuery={recipeUI.query} initialRecipe={recipeUI.recipe} recipes={recipes} setRecipes={setRecipes} setGrocery={setGrocery} meals={meals} setMeals={setMeals} geminiKey={geminiKey} geminiModel={geminiModel} onClose={()=>setRecipeUI(null)}/>}
       {cookbook&&<Cookbook initialOpen={cookbook.openId} initialQuery={cookbook.query} recipes={recipes} setRecipes={setRecipes} setGrocery={setGrocery} meals={meals} setMeals={setMeals} geminiKey={geminiKey} geminiModel={geminiModel} onClose={()=>setCookbook(null)} onFindRecipe={()=>{setCookbook(null);setRecipeUI({query:""});}}/>}
     </div>
