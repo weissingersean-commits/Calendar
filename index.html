@@ -16,6 +16,8 @@
 <style>
   *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
   html,body,#root{height:100%;width:100%;overflow:hidden;background:#06080D;}
+  /* Stop Chrome's pull-to-refresh: dragging down at the top of a panel was reloading the whole app. */
+  html,body{overscroll-behavior:none;}
   body{font-family:'Outfit',system-ui,sans-serif;-webkit-font-smoothing:antialiased;background:#06080D;}
   :root{color-scheme:light dark;forced-color-adjust:none;}
   ::-webkit-scrollbar{width:6px;}
@@ -197,7 +199,7 @@ function nextRecurrence(date,rule,original){const freq=rule.FREQ;const interval=
 }
 function setWeekday(date,weekday){const next=new Date(date);const diff=weekday-next.getDay();next.setDate(next.getDate()+((diff>=0?diff:diff+7)));return next;}
 // Bump on each deploy — shown in Settings so we can tell which build a device is running
-const APP_VERSION="2026.11.30a";
+const APP_VERSION="2026.11.30b";
 // Drops the service worker + its cached files (not localStorage data) and reloads fresh from the network
 async function forceUpdate(){
   try{if(navigator.serviceWorker){const regs=await navigator.serviceWorker.getRegistrations();await Promise.all(regs.map(r=>r.unregister()));}
