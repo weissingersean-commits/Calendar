@@ -199,7 +199,7 @@ function nextRecurrence(date,rule,original){const freq=rule.FREQ;const interval=
 }
 function setWeekday(date,weekday){const next=new Date(date);const diff=weekday-next.getDay();next.setDate(next.getDate()+((diff>=0?diff:diff+7)));return next;}
 // Bump on each deploy — shown in Settings so we can tell which build a device is running
-const APP_VERSION="2026.11.30d";
+const APP_VERSION="2026.12.01a";
 // Drops the service worker + its cached files (not localStorage data) and reloads fresh from the network
 async function forceUpdate(){
   try{if(navigator.serviceWorker){const regs=await navigator.serviceWorker.getRegistrations();await Promise.all(regs.map(r=>r.unregister()));}
@@ -651,16 +651,11 @@ function GroceryList({items,setItems}){
     </div>
   </div>;
 }
-function Meals({meals,setMeals,recipes,setRecipes,grocery,setGrocery,geminiKey,geminiModel,onFindRecipe,onOpenRecipe}){
+function Meals({meals,setMeals,recipes,setRecipes,grocery,setGrocery,geminiKey,geminiModel,onFindRecipe,onOpenCookbook}){
   const t=useT(),s=useS();
   const today=new Date();
   const[editDay,setEditDay]=useState(null);
   const[editMeal,setEditMeal]=useState({});
-  const[showRecipes,setShowRecipes]=useState(false);
-  const[showAddRecipe,setShowAddRecipe]=useState(false);
-  const[rName,setRName]=useState("");
-  const[rIngreds,setRIngreds]=useState("");
-  const[pushed,setPushed]=useState(null);
   const[aiStatus,setAiStatus]=useState({});
   const[servings,setServings]=useP("mealServings",4);
 
@@ -689,19 +684,6 @@ function Meals({meals,setMeals,recipes,setRecipes,grocery,setGrocery,geminiKey,g
     }catch(e){setAiStatus(p=>({...p,[slot]:null}));}
   };
 
-  const pushToGrocery=recipe=>{
-    const items=recipe.ingredients.filter(i=>i.trim()).map(i=>({id:mkId(),text:i.trim(),done:false,section:"pantry"}));
-    setGrocery(prev=>[...prev,...items]);
-    setPushed(recipe.id);
-    setTimeout(()=>setPushed(null),2200);
-  };
-
-  const addRecipe=()=>{
-    if(!rName.trim())return;
-    const ingredients=rIngreds.split("\n").map(i=>i.trim()).filter(Boolean);
-    setRecipes(prev=>[...prev,{id:mkId(),name:rName.trim(),ingredients}]);
-    setRName("");setRIngreds("");setShowAddRecipe(false);
-  };
   const suggestDinners=()=>{
     if(!recipes.length)return;
     const shuffled=shuffle([...recipes]);
@@ -743,33 +725,7 @@ function Meals({meals,setMeals,recipes,setRecipes,grocery,setGrocery,geminiKey,g
     <div style={{borderTop:`1px solid ${t.bdr}`,marginTop:10,paddingTop:10}}>
       {recipes.length>0&&<button onClick={suggestDinners} style={{width:"100%",padding:"8px 0",borderRadius:10,border:`1px dashed ${t.accent}`,background:t.acDim,color:t.accent,fontSize:11,fontWeight:700,cursor:"pointer",fontFamily:FF,marginBottom:8}}>🎲 Suggest Dinners</button>}
       {onFindRecipe&&<button onClick={onFindRecipe} style={{width:"100%",padding:"8px 0",borderRadius:10,border:`1px solid ${t.accent}`,background:t.acDim,color:t.accent,fontSize:11,fontWeight:700,cursor:"pointer",fontFamily:FF,marginBottom:8}}>🔍 Find a recipe online</button>}
-      <button onClick={()=>setShowRecipes(!showRecipes)} style={{width:"100%",display:"flex",alignItems:"center",justifyContent:"space-between",background:"none",border:"none",cursor:"pointer",padding:"4px 0",marginBottom:showRecipes?10:0}}>
-        <span style={{fontSize:10,fontWeight:700,textTransform:"uppercase",letterSpacing:2,color:t.accent}}>Recipes{recipes.length>0?` (${recipes.length})`:""}</span>
-        <span style={{color:t.dim,fontSize:10}}>{showRecipes?"▲":"▼"}</span>
-      </button>
-      {showRecipes&&<div>
-        {recipes.map(r=><div key={r.id} style={{...s.crd,marginBottom:8}}>
-          <div style={{display:"flex",alignItems:"center",gap:8}}>
-            <div style={{flex:1,minWidth:0,cursor:r.steps?.length&&onOpenRecipe?"pointer":"default"}} onClick={()=>r.steps?.length&&onOpenRecipe&&onOpenRecipe(r)}>
-              <div style={{fontSize:13,fontWeight:600,color:t.text}}>{r.name}{r.steps?.length?<span style={{color:t.accent,fontSize:11,fontWeight:700}}> · Cook ›</span>:null}</div>
-              <div style={{fontSize:10,color:t.dim,marginTop:2,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{r.ingredients.slice(0,3).join(" · ")}{r.ingredients.length>3?` +${r.ingredients.length-3} more`:""}</div>
-            </div>
-            <button onClick={()=>pushToGrocery(r)} style={{padding:"5px 10px",borderRadius:8,border:"none",background:pushed===r.id?t.success:t.acDim,color:pushed===r.id?"#fff":t.accent,fontSize:10,fontWeight:700,cursor:"pointer",fontFamily:FF,whiteSpace:"nowrap",flexShrink:0,transition:"background 0.2s"}}>{pushed===r.id?`✓ Added!`:"→ Grocery"}</button>
-            <button onClick={()=>setRecipes(prev=>prev.filter(x=>x.id!==r.id))} style={{background:"none",border:"none",color:t.dim,cursor:"pointer",fontSize:16,padding:"0 4px",lineHeight:1,flexShrink:0}}>×</button>
-          </div>
-        </div>)}
-        {!showAddRecipe
-          ?<button onClick={()=>setShowAddRecipe(true)} style={{width:"100%",padding:"8px 0",borderRadius:10,border:`1px dashed ${t.bdr}`,background:"transparent",color:t.accent,fontSize:11,fontWeight:600,cursor:"pointer",fontFamily:FF}}>+ Add Recipe</button>
-          :<div style={s.crd}>
-            <input style={s.inp} placeholder="Recipe name (e.g. Tuesday Pasta, Taco Night)" value={rName} onChange={e=>setRName(e.target.value)} autoFocus/>
-            <label style={s.lbl}>Ingredients — one per line</label>
-            <textarea style={{...s.inp,height:96,resize:"none",marginBottom:12,fontFamily:FF}} placeholder={"1 lb ground beef\n1 packet taco seasoning\n8 taco shells\nShredded cheese\nSalsa"} value={rIngreds} onChange={e=>setRIngreds(e.target.value)}/>
-            <div style={{display:"flex",gap:8}}>
-              <button style={s.btnS} onClick={()=>{setShowAddRecipe(false);setRName("");setRIngreds("");}}>Cancel</button>
-              <button style={s.btnP} onClick={addRecipe}>Save Recipe</button>
-            </div>
-          </div>}
-      </div>}
+      {onOpenCookbook&&<button onClick={onOpenCookbook} style={{width:"100%",padding:"12px 0",borderRadius:10,border:"none",background:t.accent,color:t.acText,fontSize:13,fontWeight:800,cursor:"pointer",fontFamily:FF}}>📖 Cookbook{recipes.length?` (${recipes.length})`:""}</button>}
     </div>
   </div>;
 }
@@ -1399,7 +1355,7 @@ function listenOnce({geminiKey,geminiModel,onInterim,onPhase}){
 }
 
 // ═════════════════ VOICE ASSISTANT ══════════════════════════════════
-function VoiceAssistant({events,todos,geminiKey,geminiModel,onClose,onProposeEvent,onAddTodo,onAddGrocery,onFindRecipe}){
+function VoiceAssistant({events,todos,geminiKey,geminiModel,onClose,onProposeEvent,onAddTodo,onAddGrocery,onFindRecipe,recipes=[],onOpenCookbook}){
   const t=useT(),s=useS();
   const[phase,setPhase]=useState("idle");
   const[transcript,setTranscript]=useState("");
@@ -1417,7 +1373,8 @@ function VoiceAssistant({events,todos,geminiKey,geminiModel,onClose,onProposeEve
     const timeStr=fmtT(today.getHours(),today.getMinutes());
     const upStr=upcoming.length?upcoming.map(e=>`- ${e.title} on ${e.date} at ${fmtT(e.hour,e.minute||0)}`).join("\n"):"None scheduled";
     const tdStr=(todos||[]).filter(i=>!i.done).slice(0,10).map(i=>`- ${i.text}`).join("\n")||"None";
-    return`You are a voice assistant built into Homelight, a family calendar app. Responses are spoken aloud — keep them under 40 words and conversational.\n\nToday is ${todayStr}. Current time: ${timeStr}.\n\nUpcoming events:\n${upStr}\n\nPending tasks:\n${tdStr}\n\nCRITICAL RULES:\n- When asked to add an event, task, or grocery item — DO IT IMMEDIATELY. Never ask for more information. Use the details given and make reasonable assumptions for anything missing.\n- Always include the ACTION line at the end of your response when adding something.\n- Use today's date (${dkey(today)}) if no date is given. Use 1 hour duration if not specified. Use "personal" category if not specified.\n\nACTION format (append on its own line, no markdown, no code block):\nTo add event: ACTION:{"type":"add_event","title":"...","date":"YYYY-MM-DD","hour":14,"minute":0,"duration":1,"category":"personal"}\nTo add task: ACTION:{"type":"add_todo","text":"..."}\nTo add grocery: ACTION:{"type":"add_grocery","text":"..."}\nTo find a recipe online: ACTION:{"type":"find_recipe","query":"..."}\nCategories: personal, work, health, social, errand, family.\n\nRECIPES: When asked to find, look up or suggest a recipe (or what to cook), reply with a short line like "Let me look that up" and use find_recipe. Put the dish and any constraints in query (e.g. "quick vegetarian chili", "chicken and rice under 30 minutes").`;
+    const bookStr=recipes.slice(0,80).map(r=>r.name).join("; ")||"None yet";
+    return`You are a voice assistant built into Homelight, a family calendar app. Responses are spoken aloud — keep them under 40 words and conversational.\n\nToday is ${todayStr}. Current time: ${timeStr}.\n\nUpcoming events:\n${upStr}\n\nPending tasks:\n${tdStr}\n\nCRITICAL RULES:\n- When asked to add an event, task, or grocery item — DO IT IMMEDIATELY. Never ask for more information. Use the details given and make reasonable assumptions for anything missing.\n- Always include the ACTION line at the end of your response when adding something.\n- Use today's date (${dkey(today)}) if no date is given. Use 1 hour duration if not specified. Use "personal" category if not specified.\n\nACTION format (append on its own line, no markdown, no code block):\nTo add event: ACTION:{"type":"add_event","title":"...","date":"YYYY-MM-DD","hour":14,"minute":0,"duration":1,"category":"personal"}\nTo add task: ACTION:{"type":"add_todo","text":"..."}\nTo add grocery: ACTION:{"type":"add_grocery","text":"..."}\nTo find a recipe online: ACTION:{"type":"find_recipe","query":"..."}\nTo open the family cookbook: ACTION:{"type":"open_cookbook","recipe":"saved recipe name, or empty for the whole cookbook"}\nCategories: personal, work, health, social, errand, family.\n\nRECIPES: The family cookbook has these saved recipes: ${bookStr}.\n- When asked to open, show or make a recipe that is in the cookbook (or to open the cookbook), use open_cookbook with that recipe's exact saved name.\n- When asked to find, look up or suggest a NEW recipe online (or what to cook), reply with a short line like "Let me look that up" and use find_recipe. Put the dish and any constraints in query (e.g. "quick vegetarian chili", "chicken and rice under 30 minutes").`;
   };
   const parseAction=text=>{
     const idx=text.indexOf('ACTION:');
@@ -1432,6 +1389,7 @@ function VoiceAssistant({events,todos,geminiKey,geminiModel,onClose,onProposeEve
       const a=JSON.parse(after.slice(start,end+1));
       if(a.type==="add_event"){handedOffRef.current=true;onProposeEvent({id:mkId(),title:a.title||"Event",date:a.date||dkey(today),hour:a.hour??9,minute:a.minute??0,duration:a.duration||1,category:a.category||"personal",location:a.location||"",synced:false,color:null,repeat:null});return"Opening event to confirm";}
       if(a.type==="find_recipe"&&a.query){handedOffRef.current=true;onFindRecipe(a.query);return`Searching recipes for "${a.query}"`;}
+      if(a.type==="open_cookbook"&&onOpenCookbook){handedOffRef.current=true;onOpenCookbook(a.recipe||"");return"Opening the cookbook";}
       if(a.type==="add_todo"){onAddTodo(a.text);return`✅ Added task: "${a.text}"`;}
       if(a.type==="add_grocery"){onAddGrocery(a.text);return`✅ Added to grocery list: "${a.text}"`;}
     }catch(e){}
@@ -1577,7 +1535,7 @@ function RecipeFinder({initialQuery,initialRecipe,recipes,setRecipes,setGrocery,
       .catch(e=>{setListening(false);setError(micErrorText(e));setStatus("error");});
   };
   return<div style={s.overlay} onClick={onClose}><div style={{...s.modal,width:open?760:520,maxWidth:"96vw",maxHeight:"94vh",padding:open?22:28}} onClick={e=>e.stopPropagation()}>
-    {open?<RecipeView recipe={open} onBack={results.length?()=>setOpen(null):null} onClose={onClose} recipes={recipes} setRecipes={setRecipes} setGrocery={setGrocery} meals={meals} setMeals={setMeals}/>
+    {open?<RecipeView recipe={open} onBack={results.length?()=>setOpen(null):null} onClose={onClose} recipes={recipes} setRecipes={setRecipes} setGrocery={setGrocery} meals={meals} setMeals={setMeals} geminiKey={geminiKey} geminiModel={geminiModel}/>
     :<>
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:16}}>
         <div style={{fontSize:18,fontWeight:800,color:t.text}}>🍳 Find a Recipe</div>
@@ -1604,34 +1562,53 @@ function RecipeFinder({initialQuery,initialRecipe,recipes,setRecipes,setGrocery,
   </div></div>;
 }
 
-function RecipeView({recipe,onBack,onClose,recipes,setRecipes,setGrocery,meals,setMeals}){
+// recipe: {title,source,servings,totalTime,ingredients,steps,notes?,from?}. Cookbook recipes pass
+// onEdit/onDelete/onToggleFav; web results instead get a "Save to cookbook" button.
+function RecipeView({recipe,onBack,backLabel="‹ Results",onClose,recipes,setRecipes,setGrocery,meals,setMeals,geminiKey,geminiModel,fav,onToggleFav,onEdit,onDelete}){
   const t=useT(),s=useS();
   const[step,setStep]=useState(0);
   const[have,setHave]=useState({});
   const[flash,setFlash]=useState(null);
   const[planOpen,setPlanOpen]=useState(false);
+  const[scale,setScale]=useState(1);
+  const[scaled,setScaled]=useState({});
+  const[scaling,setScaling]=useState(false);
   const steps=recipe.steps||[];
-  const saved=recipes.some(r=>r.name.toLowerCase()===recipe.title.toLowerCase());
+  const inBook=!!onEdit;
+  const ings=scale===1?recipe.ingredients:(scaled[scale]||recipe.ingredients);
+  const saved=inBook||recipes.some(r=>r.name.toLowerCase()===recipe.title.toLowerCase());
   const note=m=>{setFlash(m);setTimeout(()=>setFlash(null),2500);};
   const speak=i=>{if(!steps[i])return;window.speechSynthesis.cancel();window.speechSynthesis.speak(new SpeechSynthesisUtterance(`Step ${i+1}. ${steps[i]}`));};
   const go=i=>setStep(Math.max(0,Math.min(steps.length-1,i)));
-  const toGrocery=()=>{const items=recipe.ingredients.filter((_,i)=>!have[i]).map(x=>({id:mkId(),text:x,done:false,section:"pantry"}));if(!items.length){note("Nothing to add — you have everything");return;}setGrocery(prev=>[...prev,...items]);note(`✓ ${items.length} items added to grocery list`);};
-  const save=()=>{if(saved)return;setRecipes(prev=>[...prev,{id:mkId(),name:recipe.title,ingredients:recipe.ingredients,steps,source:recipe.source||"",servings:recipe.servings||"",totalTime:recipe.totalTime||""}]);note("★ Saved to your recipes");};
+  const toGrocery=()=>{const items=ings.filter((_,i)=>!have[i]).map(x=>({id:mkId(),text:x,done:false,section:"pantry"}));if(!items.length){note("Nothing to add — you have everything");return;}setGrocery(prev=>[...prev,...items]);note(`✓ ${items.length} items added to grocery list`);};
+  const save=()=>{if(saved)return;setRecipes(prev=>[...prev,{id:mkId(),name:recipe.title,ingredients:recipe.ingredients,steps,source:recipe.source||"",servings:recipe.servings||"",totalTime:recipe.totalTime||"",category:"",createdAt:Date.now()}]);note("📖 Saved to your cookbook");};
   const plan=dayK=>{setMeals({...meals,[dayK]:{...(meals[dayK]||{}),dinner:recipe.title}});setPlanOpen(false);note(`📅 Planned for ${DAYS_F[dayK]} dinner`);};
+  const doScale=async f=>{
+    setScale(f);if(f===1||scaled[f])return;
+    setScaling(true);
+    try{const list=await scaleIngredients(recipe.ingredients,f,geminiKey,geminiModel);setScaled(p=>({...p,[f]:list}));}
+    catch(e){note(e.message);setScale(1);}
+    setScaling(false);
+  };
   const origUrl=`https://www.google.com/search?q=${encodeURIComponent(`${recipe.title} ${recipe.source||"recipe"}`)}`;
   const act=on=>({padding:"9px 14px",borderRadius:10,border:`1px solid ${on?t.success:t.bdr}`,background:on?t.success+"22":"transparent",color:on?t.success:t.accent,fontSize:13,fontWeight:700,cursor:"pointer",fontFamily:FF,textDecoration:"none",whiteSpace:"nowrap"});
   const big={flex:1,minHeight:56,borderRadius:12,fontSize:16,fontWeight:700,cursor:"pointer",fontFamily:FF};
+  const meta=[recipe.from&&`from ${recipe.from}`,recipe.source,recipe.totalTime,recipe.servings&&`serves ${recipe.servings}`].filter(Boolean).join(" · ");
   return<div>
     <div style={{display:"flex",alignItems:"flex-start",gap:10,marginBottom:6}}>
-      {onBack&&<button onClick={onBack} style={{background:"none",border:"none",color:t.accent,fontSize:13,fontWeight:700,cursor:"pointer",padding:"4px 0",fontFamily:FF,whiteSpace:"nowrap"}}>‹ Results</button>}
+      {onBack&&<button onClick={onBack} style={{background:"none",border:"none",color:t.accent,fontSize:13,fontWeight:700,cursor:"pointer",padding:"4px 0",fontFamily:FF,whiteSpace:"nowrap"}}>{backLabel}</button>}
       <div style={{flex:1,fontSize:20,fontWeight:800,color:t.text,lineHeight:1.25}}>{recipe.title}</div>
       <button onClick={onClose} style={{background:"none",border:"none",color:t.dim,fontSize:24,cursor:"pointer",lineHeight:1}}>×</button>
     </div>
-    <div style={{fontSize:12,color:t.sub,marginBottom:14}}>{[recipe.source,recipe.totalTime,recipe.servings&&`serves ${recipe.servings}`].filter(Boolean).join(" · ")}</div>
+    {meta&&<div style={{fontSize:12,color:t.sub,marginBottom:14}}>{meta}</div>}
     <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:planOpen||flash?10:18}}>
       <button onClick={toGrocery} style={act(false)}>🛒 Add to grocery list</button>
-      <button onClick={save} style={act(saved)}>{saved?"★ Saved":"☆ Save recipe"}</button>
+      {inBook
+        ?<button onClick={onToggleFav} style={act(fav)}>{fav?"★ Favorite":"☆ Favorite"}</button>
+        :<button onClick={save} style={act(saved)}>{saved?"📖 In cookbook":"📖 Save to cookbook"}</button>}
       <button onClick={()=>setPlanOpen(!planOpen)} style={act(planOpen)}>📅 Plan for dinner</button>
+      {onEdit&&<button onClick={onEdit} style={act(false)}>✏️ Edit</button>}
+      {onDelete&&<button onClick={onDelete} style={{...act(false),color:t.danger}}>🗑 Delete</button>}
       {recipe.source&&<a href={origUrl} target="_blank" rel="noopener noreferrer" style={act(false)}>↗ View original</a>}
     </div>
     {planOpen&&<div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:flash?10:18}}>
@@ -1640,28 +1617,208 @@ function RecipeView({recipe,onBack,onClose,recipes,setRecipes,setGrocery,meals,s
     {flash&&<div style={{padding:"8px 12px",borderRadius:10,background:t.success+"22",color:t.success,fontSize:13,fontWeight:600,marginBottom:18}}>{flash}</div>}
     <div style={{display:"flex",gap:22,flexWrap:"wrap",alignItems:"flex-start"}}>
       <div style={{flex:"1 1 240px",minWidth:0}}>
-        <div style={s.secT}>Ingredients</div>
+        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,marginBottom:12}}>
+          <div style={{...s.secT,marginBottom:0}}>Ingredients</div>
+          {(geminiKey||GEMINI_PROXY)&&recipe.ingredients.length>0&&<div style={{display:"flex",gap:4}}>
+            {[0.5,1,2,3].map(f=><button key={f} onClick={()=>doScale(f)} disabled={scaling} style={{padding:"4px 9px",borderRadius:8,border:`1px solid ${scale===f?t.accent:t.bdr}`,background:scale===f?t.acDim:"transparent",color:scale===f?t.accent:t.sub,fontSize:12,fontWeight:700,cursor:scaling?"default":"pointer",fontFamily:FF}}>{f===0.5?"½":f}×</button>)}
+          </div>}
+        </div>
+        {scaling&&<div style={{fontSize:12,color:t.accent,marginBottom:8}}>Scaling amounts…</div>}
+        {!scaling&&scale!==1&&<div style={{fontSize:11,color:t.accent,marginBottom:8}}>Amounts shown for {scale===0.5?"half":`${scale}×`} the recipe.</div>}
         <div style={{fontSize:11,color:t.dim,marginBottom:8}}>Tap what you already have — it's skipped when adding to the grocery list.</div>
-        {recipe.ingredients.map((x,i)=><button key={i} onClick={()=>setHave(h=>({...h,[i]:!h[i]}))} style={{display:"flex",gap:10,alignItems:"flex-start",width:"100%",textAlign:"left",background:"none",border:"none",borderBottom:`1px solid ${t.bdr}`,padding:"9px 2px",cursor:"pointer",fontFamily:FF}}>
+        {ings.map((x,i)=><button key={i} onClick={()=>setHave(h=>({...h,[i]:!h[i]}))} style={{display:"flex",gap:10,alignItems:"flex-start",width:"100%",textAlign:"left",background:"none",border:"none",borderBottom:`1px solid ${t.bdr}`,padding:"9px 2px",cursor:"pointer",fontFamily:FF}}>
           <span style={{width:18,height:18,borderRadius:5,border:`2px solid ${have[i]?t.success:t.dim}`,background:have[i]?t.success:"transparent",color:"#fff",fontSize:12,lineHeight:"14px",textAlign:"center",flexShrink:0,marginTop:1}}>{have[i]?"✓":""}</span>
           <span style={{fontSize:15,color:have[i]?t.dim:t.text,textDecoration:have[i]?"line-through":"none",lineHeight:1.4}}>{x}</span>
         </button>)}
+        {recipe.notes&&<div style={{...s.crd,marginTop:16,fontSize:13,color:t.sub,lineHeight:1.5,whiteSpace:"pre-wrap"}}><div style={{...s.secT,marginBottom:6}}>Notes</div>{recipe.notes}</div>}
       </div>
       <div style={{flex:"1.4 1 300px",minWidth:0}}>
+        {!steps.length?<div style={{...s.crd,color:t.dim,fontSize:13}}>No steps yet{onEdit?" — tap ✏️ Edit to add them.":"."}</div>:<>
         <div style={s.secT}>Step {step+1} of {steps.length}</div>
         <div style={{...s.crd,background:t.acDim,border:`1px solid ${t.acGlow}`,padding:20,minHeight:110,fontSize:21,lineHeight:1.5,color:t.text,fontWeight:500}}>{steps[step]}</div>
         <div style={{display:"flex",gap:8,marginBottom:16}}>
           <button onClick={()=>go(step-1)} disabled={step===0} style={{...big,border:`1px solid ${t.bdr}`,background:"transparent",color:step===0?t.dim:t.text}}>‹ Back</button>
           <button onClick={()=>speak(step)} style={{...big,flex:"0 0 64px",border:"none",background:t.acDim,color:t.accent,fontSize:22}} title="Read step aloud">🔊</button>
-          <button onClick={()=>{const n=Math.min(steps.length-1,step+1);go(n);}} disabled={step>=steps.length-1} style={{...big,border:"none",background:step>=steps.length-1?t.card:t.accent,color:step>=steps.length-1?t.dim:t.acText}}>Next ›</button>
+          <button onClick={()=>go(step+1)} disabled={step>=steps.length-1} style={{...big,border:"none",background:step>=steps.length-1?t.card:t.accent,color:step>=steps.length-1?t.dim:t.acText}}>Next ›</button>
         </div>
         {steps.map((x,i)=><button key={i} onClick={()=>go(i)} style={{display:"flex",gap:10,width:"100%",textAlign:"left",background:i===step?t.acDim:"none",border:"none",borderRadius:8,padding:"8px 8px",cursor:"pointer",fontFamily:FF,marginBottom:2}}>
           <span style={{fontSize:12,fontWeight:700,color:i===step?t.accent:t.dim,width:20,flexShrink:0,fontFamily:FM}}>{i+1}</span>
           <span style={{fontSize:13,color:i<step?t.dim:t.sub,lineHeight:1.45}}>{x}</span>
         </button>)}
+        </>}
       </div>
     </div>
   </div>;
+}
+
+// ═════════════════ COOKBOOK ══════════════════════════════════════════
+// Recipes live in hl4_recipes (synced): {id,name,ingredients[],steps[],category,servings,totalTime,
+// from,notes,source,fav,createdAt}. Older entries may only have {id,name,ingredients}.
+const RECIPE_CATS=["Dinner","Breakfast","Lunch","Sides","Dessert","Snacks","Drinks"];
+const recipeToView=r=>({title:r.name,source:r.source||"",servings:r.servings||"",totalTime:r.totalTime||"",ingredients:r.ingredients||[],steps:r.steps||[],notes:r.notes||"",from:r.from||""});
+// Downscale a photo to keep the Gemini request small; returns base64 JPEG (no data: prefix).
+function shrinkImage(file,max=1600){
+  return new Promise((res,rej)=>{
+    const url=URL.createObjectURL(file),img=new Image();
+    img.onload=()=>{const k=Math.min(1,max/Math.max(img.width,img.height)),c=document.createElement("canvas");c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext("2d").drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);res(c.toDataURL("image/jpeg",0.85).split(",")[1]);};
+    img.onerror=()=>{URL.revokeObjectURL(url);rej(new Error("Couldn't open that image."));};
+    img.src=url;
+  });
+}
+// Reads a recipe from photo(s). Tries a faithful transcription first; published recipes can trip
+// Gemini's RECITATION block (empty reply), so the retry asks for steps in its own words.
+async function scanRecipe(images,geminiKey,model){
+  const ask=para=>`These photo(s) show ONE recipe — a handwritten recipe card, a cookbook page, or screenshots of a recipe web page (possibly several, in order). Ignore ads, photos, ratings and other page clutter. Read it carefully and extract it.
+Rules:
+- ingredients: one per line, amounts exactly as written; spell out abbreviations (c. → cup, tsp → teaspoon, b. powder → baking powder, br. sugar → brown sugar). If the recipe has sections (e.g. "For the sauce"), prefix each item, e.g. "Sauce: 1 cup cream".
+- steps: ${para?"rewrite every instruction in your own words, one action each":"keep the wording, but split long paragraphs into separate steps"}. EVERY instruction must appear, including oven temperature and bake/cook times (start with "Preheat oven to …" if a temperature is written).
+- oven: the oven temperature if one is written (e.g. "350°F"), else "".
+- servings: just the number (e.g. "12"), or "".
+- totalTime: only if a total time is stated, e.g. "1 hr", else "".
+- notes: tips and remarks (e.g. "doubles well", "Mom's favorite at Christmas"), short.
+- Fix obvious spelling, but never invent anything; if a word is unreadable write [?].
+Reply with ONLY JSON, no markdown fences:
+{"title":"...","oven":"","servings":"","totalTime":"","ingredients":["..."],"steps":["..."],"notes":""}
+If there is no recipe in the image reply {"error":"no recipe"}.`;
+  for(const para of [false,true]){
+    const parts=[...images.map(d=>({inline_data:{mime_type:"image/jpeg",data:d}})),{text:ask(para)}];
+    const text=await geminiText({contents:[{role:"user",parts}],generationConfig:{temperature:0.1,maxOutputTokens:4000}},geminiKey,model);
+    const a=text.indexOf("{"),b=text.lastIndexOf("}");if(a<0||b<=a)continue;
+    let j;try{j=JSON.parse(text.slice(a,b+1));}catch(e){continue;}
+    if(j.error)throw new Error("Couldn't find a recipe in that photo — try a closer, well-lit shot.");
+    const arr=x=>Array.isArray(x)?x.map(v=>String(v).trim()).filter(Boolean):[];
+    const steps=arr(j.steps).map(x=>x.replace(/^\s*(step\s*)?\d+[.):]\s*/i,""));
+    // Gemini tends to file the oven temperature separately; make sure it lands in the steps.
+    const oven=String(j.oven||"").replace(/^oven\s*/i,"").trim();
+    if(oven&&!steps.some(x=>/preheat|oven/i.test(x)&&x.includes(oven.replace(/[^0-9]/g,"").slice(0,3))))steps.unshift(`Preheat oven to ${oven}.`);
+    return{title:String(j.title||""),servings:String(j.servings||""),totalTime:String(j.totalTime||""),ingredients:arr(j.ingredients),steps,notes:String(j.notes||"")};
+  }
+  throw new Error("Couldn't read that photo — try again with better light, or type it in.");
+}
+async function scaleIngredients(list,factor,geminiKey,model){
+  const text=await geminiText({contents:[{role:"user",parts:[{text:`Multiply every ingredient amount by ${factor} and rewrite each line using sensible kitchen units (e.g. "1 1/2 cups", not "24 tablespoons"). Keep the same order and exactly ${list.length} lines. Lines without an amount stay the same. Reply with ONLY a JSON array of strings.\n${JSON.stringify(list)}`}]}],generationConfig:{temperature:0,maxOutputTokens:2000}},geminiKey,model);
+  const a=text.indexOf("["),b=text.lastIndexOf("]");
+  try{const arr=JSON.parse(text.slice(a,b+1));if(Array.isArray(arr)&&arr.length===list.length)return arr.map(String);}catch(e){}
+  throw new Error("Couldn't scale this recipe — try again.");
+}
+
+function RecipeEditor({draft,cats,heading,onSave,onCancel}){
+  const t=useT(),s=useS();
+  const[f,setF]=useState({name:draft.name||"",category:draft.category||"",servings:draft.servings||"",totalTime:draft.totalTime||"",from:draft.from||"",ingredients:(draft.ingredients||[]).join("\n"),steps:(draft.steps||[]).join("\n"),notes:draft.notes||""});
+  const[extraCats,setExtraCats]=useState([]);
+  const set=k=>e=>setF(p=>({...p,[k]:e.target.value}));
+  const lines=v=>v.split("\n").map(x=>x.trim()).filter(Boolean);
+  const allCats=[...cats,...extraCats];
+  const pickCat=e=>{const v=e.target.value;if(v!=="__new"){setF(p=>({...p,category:v}));return;}const n=(prompt("New category name:")||"").trim();if(n){if(!allCats.includes(n))setExtraCats(c=>[...c,n]);setF(p=>({...p,category:n}));}};
+  const save=()=>{if(!f.name.trim())return;onSave({...draft,name:f.name.trim(),category:f.category,servings:f.servings.trim(),totalTime:f.totalTime.trim(),from:f.from.trim(),ingredients:lines(f.ingredients),steps:lines(f.steps),notes:f.notes.trim()});};
+  const ta={...s.inp,resize:"vertical",fontFamily:FF,lineHeight:1.5};
+  return<div>
+    <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:14}}>
+      <div style={{fontSize:20,fontWeight:800,color:t.text}}>{heading}</div>
+      <button onClick={onCancel} style={{background:"none",border:"none",color:t.dim,fontSize:24,cursor:"pointer",lineHeight:1}}>×</button>
+    </div>
+    {draft._scanned&&<div style={{padding:"10px 14px",borderRadius:10,background:t.acDim,color:t.accent,fontSize:13,marginBottom:14,lineHeight:1.5}}>📷 Here's what was read from the photo. Fix anything it got wrong (unreadable words show as [?]), then tap <b>Save Recipe</b>.</div>}
+    <label style={s.lbl}>Recipe name</label>
+    <input style={{...s.inp,fontSize:16}} value={f.name} onChange={set("name")} placeholder="e.g. Grandma's Chili"/>
+    <div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
+      <div style={{flex:"1 1 160px"}}><label style={s.lbl}>Category</label>
+        <select style={s.sel} value={f.category} onChange={pickCat}><option value="">— None —</option>{allCats.map(c=><option key={c} value={c}>{c}</option>)}<option value="__new">＋ New category…</option></select></div>
+      <div style={{flex:"1 1 100px"}}><label style={s.lbl}>Serves</label><input style={s.inp} value={f.servings} onChange={set("servings")} placeholder="4"/></div>
+      <div style={{flex:"1 1 120px"}}><label style={s.lbl}>Total time</label><input style={s.inp} value={f.totalTime} onChange={set("totalTime")} placeholder="45 min"/></div>
+    </div>
+    <label style={s.lbl}>From (optional)</label>
+    <input style={s.inp} value={f.from} onChange={set("from")} placeholder="e.g. Grandma Jo"/>
+    <label style={s.lbl}>Ingredients — one per line</label>
+    <textarea style={{...ta,height:170}} value={f.ingredients} onChange={set("ingredients")} placeholder={"1 lb ground beef\n1 can kidney beans\n2 tbsp chili powder"}/>
+    <label style={s.lbl}>Steps — one per line</label>
+    <textarea style={{...ta,height:200}} value={f.steps} onChange={set("steps")} placeholder={"Brown the beef in a large pot.\nAdd beans and spices.\nSimmer 30 minutes."}/>
+    <label style={s.lbl}>Notes (optional)</label>
+    <textarea style={{...ta,height:70}} value={f.notes} onChange={set("notes")} placeholder="e.g. Kids like it with extra cheese"/>
+    <div style={{display:"flex",gap:8,marginTop:4}}><button style={s.btnS} onClick={onCancel}>Cancel</button><button style={{...s.btnP,opacity:f.name.trim()?1:0.5}} onClick={save}>Save Recipe</button></div>
+  </div>;
+}
+
+function Cookbook({recipes,setRecipes,setGrocery,meals,setMeals,geminiKey,geminiModel,onClose,onFindRecipe,initialOpen,initialQuery}){
+  const t=useT(),s=useS();
+  const[q,setQ]=useState(initialQuery||"");
+  const[cat,setCat]=useState("all");
+  const[mode,setMode]=useState(initialOpen?{open:initialOpen}:{list:true}); // {list} | {open:id} | {edit:draft} | {scan}
+  const[shots,setShots]=useState([]);
+  const[scanState,setScanState]=useState(null); // null | "reading" | error message
+  const camRef=useRef(null),fileRef=useRef(null);
+  const noAI=!geminiKey&&!GEMINI_PROXY;
+  const cats=[...RECIPE_CATS,...[...new Set(recipes.map(r=>r.category).filter(c=>c&&!RECIPE_CATS.includes(c)))]];
+  const usedCats=cats.filter(c=>recipes.some(r=>r.category===c));
+  const lq=q.toLowerCase().trim();
+  const list=recipes
+    .filter(r=>cat==="all"||(cat==="fav"?r.fav:r.category===cat))
+    .filter(r=>!lq||r.name.toLowerCase().includes(lq)||(r.from||"").toLowerCase().includes(lq)||(r.ingredients||[]).some(i=>i.toLowerCase().includes(lq)))
+    .sort((a,b)=>((b.fav?1:0)-(a.fav?1:0))||a.name.localeCompare(b.name));
+  const saveRecipe=r=>{const rec={...r};delete rec._scanned;if(!rec.id)rec.id=mkId();if(!rec.createdAt)rec.createdAt=Date.now();setRecipes(prev=>prev.some(x=>x.id===rec.id)?prev.map(x=>x.id===rec.id?rec:x):[...prev,rec]);setMode({open:rec.id});};
+  const addShots=async files=>{setScanState(null);const out=[];for(const f of files){try{out.push(await shrinkImage(f));}catch(e){setScanState(e.message);}}setShots(p=>[...p,...out].slice(0,6));};
+  const readShots=async()=>{setScanState("reading");try{const r=await scanRecipe(shots,geminiKey,geminiModel);setShots([]);setScanState(null);setMode({edit:{name:r.title,servings:r.servings,totalTime:r.totalTime,ingredients:r.ingredients,steps:r.steps,notes:r.notes,category:"",_scanned:true}});}catch(e){setScanState(e.message);}};
+  const openRec=mode.open&&recipes.find(r=>r.id===mode.open);
+  const chip=on=>({padding:"7px 14px",borderRadius:18,border:`1px solid ${on?t.accent:t.bdr}`,background:on?t.acDim:"transparent",color:on?t.accent:t.sub,fontSize:13,fontWeight:600,cursor:"pointer",fontFamily:FF,whiteSpace:"nowrap"});
+  const topBtn={padding:"9px 14px",borderRadius:10,border:"none",background:t.acDim,color:t.accent,fontSize:13,fontWeight:700,cursor:"pointer",fontFamily:FF,whiteSpace:"nowrap"};
+  let body;
+  if(mode.edit){
+    body=<RecipeEditor draft={mode.edit} cats={cats} heading={mode.edit.id?"Edit Recipe":mode.edit._scanned?"Scanned Recipe":"New Recipe"} onSave={saveRecipe} onCancel={()=>setMode(mode.edit.id?{open:mode.edit.id}:{list:true})}/>;
+  }else if(openRec){
+    body=<RecipeView key={openRec.id+(openRec.ingredients||[]).join("|")} recipe={recipeToView(openRec)} onBack={()=>setMode({list:true})} backLabel="‹ Cookbook" onClose={onClose} recipes={recipes} setRecipes={setRecipes} setGrocery={setGrocery} meals={meals} setMeals={setMeals} geminiKey={geminiKey} geminiModel={geminiModel}
+      fav={!!openRec.fav} onToggleFav={()=>setRecipes(p=>p.map(x=>x.id===openRec.id?{...x,fav:!x.fav}:x))}
+      onEdit={()=>setMode({edit:openRec})}
+      onDelete={()=>{if(confirm(`Delete "${openRec.name}" from the cookbook?`)){setRecipes(p=>p.filter(x=>x.id!==openRec.id));setMode({list:true});}}}/>;
+  }else if(mode.scan){
+    body=<div>
+      <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:14}}>
+        <button onClick={()=>{setShots([]);setScanState(null);setMode({list:true});}} style={{background:"none",border:"none",color:t.accent,fontSize:13,fontWeight:700,cursor:"pointer",padding:"4px 0",fontFamily:FF}}>‹ Cookbook</button>
+        <div style={{flex:1,fontSize:20,fontWeight:800,color:t.text}}>📷 Scan a Recipe</div>
+        <button onClick={onClose} style={{background:"none",border:"none",color:t.dim,fontSize:24,cursor:"pointer",lineHeight:1}}>×</button>
+      </div>
+      <div style={{fontSize:13,color:t.sub,lineHeight:1.6,marginBottom:16}}>Take a photo of a recipe card or cookbook page — flat, well lit, and filling the frame. If it continues on the back, add a second photo. Only the text is kept, not the photo.</div>
+      <input ref={camRef} type="file" accept="image/*" capture="environment" style={{display:"none"}} onChange={e=>{addShots([...e.target.files]);e.target.value="";}}/>
+      <input ref={fileRef} type="file" accept="image/*" multiple style={{display:"none"}} onChange={e=>{addShots([...e.target.files]);e.target.value="";}}/>
+      <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:16}}>
+        <button onClick={()=>camRef.current?.click()} disabled={scanState==="reading"||shots.length>=6} style={{...topBtn,padding:"14px 18px",fontSize:15}}>📷 {shots.length?"Add another photo":"Take photo"}</button>
+        <button onClick={()=>fileRef.current?.click()} disabled={scanState==="reading"||shots.length>=6} style={{...topBtn,padding:"14px 18px",fontSize:15,background:"transparent",border:`1px solid ${t.bdr}`}}>🖼 Choose image</button>
+      </div>
+      {shots.length>0&&<div style={{display:"flex",gap:10,flexWrap:"wrap",marginBottom:16}}>
+        {shots.map((d,i)=><div key={i} style={{position:"relative"}}>
+          <img src={`data:image/jpeg;base64,${d}`} alt={`Photo ${i+1}`} style={{width:120,height:120,objectFit:"cover",borderRadius:10,border:`1px solid ${t.bdr}`,display:"block"}}/>
+          {scanState!=="reading"&&<button onClick={()=>setShots(p=>p.filter((_,j)=>j!==i))} style={{position:"absolute",top:4,right:4,width:26,height:26,borderRadius:13,border:"none",background:"rgba(0,0,0,0.65)",color:"#fff",fontSize:16,cursor:"pointer",lineHeight:1}}>×</button>}
+        </div>)}
+      </div>}
+      {shots.length>0&&<button onClick={readShots} disabled={scanState==="reading"||noAI} style={{...s.btnP,width:"100%",flex:"none",padding:"14px 0",fontSize:15}}>{scanState==="reading"?"Reading the recipe… a few seconds":`✨ Read recipe${shots.length>1?` (${shots.length} photos)`:""}`}</button>}
+      {scanState&&scanState!=="reading"&&<div style={{padding:"12px 16px",borderRadius:10,background:t.dangerDim,color:t.danger,fontSize:13,marginTop:12}}>{scanState}</div>}
+      {noAI&&<div style={{fontSize:12,color:t.danger,marginTop:12}}>Scanning uses Gemini. Add a key in Settings ⚙ → AI Assistant.</div>}
+    </div>;
+  }else{
+    body=<div>
+      <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:14,flexWrap:"wrap"}}>
+        <div style={{flex:1,fontSize:22,fontWeight:800,color:t.text,whiteSpace:"nowrap"}}>📖 Cookbook</div>
+        <button onClick={()=>setMode({scan:true})} style={topBtn}>📷 Scan</button>
+        <button onClick={()=>setMode({edit:{name:"",category:cat!=="all"&&cat!=="fav"?cat:""}})} style={topBtn}>✏️ Add</button>
+        {onFindRecipe&&<button onClick={onFindRecipe} style={topBtn}>🔍 Web</button>}
+        <button onClick={onClose} style={{background:"none",border:"none",color:t.dim,fontSize:24,cursor:"pointer",lineHeight:1,marginLeft:4}}>×</button>
+      </div>
+      <input style={{...s.inp,fontSize:15}} placeholder="🔎 Search recipes, ingredients, or who it's from…" value={q} onChange={e=>setQ(e.target.value)}/>
+      <div style={{display:"flex",gap:6,overflowX:"auto",paddingBottom:6,marginBottom:12}}>
+        <button onClick={()=>setCat("all")} style={chip(cat==="all")}>All</button>
+        {recipes.some(r=>r.fav)&&<button onClick={()=>setCat("fav")} style={chip(cat==="fav")}>★ Favorites</button>}
+        {usedCats.map(c=><button key={c} onClick={()=>setCat(c)} style={chip(cat===c)}>{c}</button>)}
+      </div>
+      {!recipes.length?<div style={{...s.crd,textAlign:"center",padding:32,color:t.sub,fontSize:14,lineHeight:1.7}}>Your cookbook is empty.<br/>Tap <b>📷 Scan</b> to photograph a recipe card, <b>✏️ Add</b> to type one in, or <b>🔍 Web</b> to find one online.</div>
+      :!list.length?<div style={{color:t.dim,fontSize:13,padding:"20px 4px"}}>No recipes match.</div>
+      :<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(200px,1fr))",gap:10}}>
+        {list.map(r=><button key={r.id} onClick={()=>setMode({open:r.id})} style={{...s.crd,marginBottom:0,textAlign:"left",cursor:"pointer",fontFamily:FF,minHeight:96,display:"flex",flexDirection:"column",gap:4}}>
+          <div style={{display:"flex",gap:6,alignItems:"flex-start"}}><div style={{flex:1,fontSize:15,fontWeight:700,color:t.text,lineHeight:1.3}}>{r.name}</div>{r.fav&&<span style={{color:"#FBBF24",fontSize:14}}>★</span>}</div>
+          <div style={{fontSize:12,color:t.sub}}>{[r.category,r.totalTime].filter(Boolean).join(" · ")||" "}</div>
+          <div style={{fontSize:11,color:t.dim,marginTop:"auto"}}>{r.from?`from ${r.from}`:r.source||`${(r.ingredients||[]).length} ingredients`}</div>
+        </button>)}
+      </div>}
+    </div>;
+  }
+  return<div style={s.overlay} onClick={onClose}><div style={{...s.modal,width:960,maxWidth:"96vw",height:"94vh",maxHeight:"94vh",padding:22,boxSizing:"border-box"}} onClick={e=>e.stopPropagation()}>{body}</div></div>;
 }
 
 // ═════════════════ CONTACTS WIDGET ═══════════════════════════════════
@@ -2246,10 +2403,14 @@ function Homelight(){
   },[wallMode,showSS,wallReturnMins]);
   const[showVoice,setShowVoice]=useState(false);
   const[recipeUI,setRecipeUI]=useState(null);
+  const[cookbook,setCookbook]=useState(null); // null | {openId?, query?}
+  // Voice "open <recipe>": match a saved recipe by name, else open the cookbook searched for it.
+  const openCookbook=useCallback(name=>{const n=(name||"").toLowerCase().trim();if(!n){setCookbook({});return;}const words=n.split(/\s+/).filter(w=>w.length>2);const hit=recipes.find(r=>r.name.toLowerCase()===n)||recipes.find(r=>r.name.toLowerCase().includes(n)||n.includes(r.name.toLowerCase()))||recipes.find(r=>words.length&&words.every(w=>r.name.toLowerCase().includes(w)));setCookbook(hit?{openId:hit.id}:{query:name});},[recipes]);
   const[recurChoice,setRecurChoice]=useState(null);
   const lastAct=useRef(Date.now());
   // Keep the screensaver / wall-mode return away while someone is cooking from a recipe.
-  useEffect(()=>{if(!recipeUI)return;const i=setInterval(()=>{lastAct.current=Date.now();},5000);return()=>clearInterval(i);},[recipeUI]);
+  const cooking=!!(recipeUI||cookbook);
+  useEffect(()=>{if(!cooking)return;const i=setInterval(()=>{lastAct.current=Date.now();},5000);return()=>clearInterval(i);},[cooking]);
   const sleepDismissedUntil=useRef(0);
   const notifiedRef=useRef(new Set());
   const swipeRef=useRef({});
@@ -2390,7 +2551,7 @@ function Homelight(){
               {sideTab==="today"&&<TodayPanel events={visibleEvents} todos={todos} setTodos={setTodos} members={members} rewards={rewards} setRewards={setRewards} homework={homework} onAddToday={()=>{setSel(new Date());setModal("add");setPanel("main");}}/>}
               {sideTab==="tasks"&&<FamilyTasks items={todos} setItems={setTodos} members={members} rewards={rewards} setRewards={setRewards} homework={homework} setHomework={setHomework} vacationMode={vacationMode}/>}
               {sideTab==="grocery"&&<GroceryList items={grocery} setItems={setGrocery}/>}
-              {sideTab==="meals"&&<Meals onFindRecipe={()=>setRecipeUI({query:""})} onOpenRecipe={r=>setRecipeUI({recipe:{title:r.name,source:r.source||"",servings:r.servings||"",totalTime:r.totalTime||"",ingredients:r.ingredients,steps:r.steps}})} meals={meals} setMeals={setMeals} recipes={recipes} setRecipes={setRecipes} grocery={grocery} setGrocery={setGrocery} geminiKey={geminiKey} geminiModel={geminiModel}/>}
+              {sideTab==="meals"&&<Meals onFindRecipe={()=>setRecipeUI({query:""})} onOpenCookbook={()=>setCookbook({})} meals={meals} setMeals={setMeals} recipes={recipes} setRecipes={setRecipes} grocery={grocery} setGrocery={setGrocery} geminiKey={geminiKey} geminiModel={geminiModel}/>}
               {sideTab==="rewards"&&<RewardsPanel members={members} rewards={rewards} setRewards={setRewards}/>}
             </div>
             <ContactsWidget contacts={contacts}/>
@@ -2403,8 +2564,9 @@ function Homelight(){
       </div>
       {modal&&<EventModal event={modal==="add"?null:modal} sel={sel} defaultHour={addHour} onClose={()=>{editOneRef.current=null;setModal(null);}} onSave={ev=>{if(editOneRef.current){const{masterId,date}=editOneRef.current;const master=events.find(e=>e.id===masterId);if(master)saveEvent({...master,exdates:[...(master.exdates||[]),date]});editOneRef.current=null;}saveEvent(ev);}} onDelete={deleteEvent}/>}
       {recurChoice&&<div style={{position:"fixed",inset:0,zIndex:60,background:"rgba(0,0,0,0.6)",backdropFilter:"blur(14px)",display:"flex",alignItems:"center",justifyContent:"center"}} onClick={()=>setRecurChoice(null)}><div style={{background:t.card,borderRadius:20,padding:28,width:"min(400px,90vw)",border:`1px solid ${t.bdr}`}} onClick={e=>e.stopPropagation()}><div style={{fontSize:18,fontWeight:700,color:t.text,marginBottom:6}}>Recurring Event</div><div style={{fontSize:13,color:t.sub,marginBottom:22}}>"{recurChoice.title}" · {recurChoice.date}</div><div style={{display:"flex",gap:8}}><button style={{flex:1,padding:"11px 0",borderRadius:10,border:`1px solid ${t.bdr}`,background:"transparent",color:t.sub,fontSize:13,fontWeight:500,cursor:"pointer",fontFamily:FF}} onClick={()=>setRecurChoice(null)}>Cancel</button><button style={{flex:1,padding:"11px 0",borderRadius:10,border:`1px solid ${t.bdr}`,background:"transparent",color:t.text,fontSize:13,fontWeight:600,cursor:"pointer",fontFamily:FF}} onClick={()=>{const master=events.find(e=>e.id===recurChoice._masterId);if(master){setSel(new Date(master.date+"T12:00:00"));setModal(master);}setRecurChoice(null);}}>All Events</button><button style={{flex:1,padding:"11px 0",borderRadius:10,border:"none",background:t.accent,color:t.acText,fontSize:13,fontWeight:700,cursor:"pointer",fontFamily:FF}} onClick={()=>{editOneRef.current={masterId:recurChoice._masterId,date:recurChoice.date};setSel(new Date(recurChoice.date+"T12:00:00"));setModal({...recurChoice,id:mkId(),_masterId:undefined,repeat:null});setRecurChoice(null);}}>Just This One</button></div></div></div>}
-      {showVoice&&<VoiceAssistant events={visibleEvents} todos={todos} geminiKey={geminiKey} geminiModel={geminiModel} onClose={()=>setShowVoice(false)} onProposeEvent={ev=>{setShowVoice(false);const p=ev.date.split("-");setSel(new Date(+p[0],+p[1]-1,+p[2]));setModal({...ev,_draft:true});}} onAddTodo={onAddTodo} onAddGrocery={onAddGrocery} onFindRecipe={q=>{setShowVoice(false);setRecipeUI({query:q});}}/>}
+      {showVoice&&<VoiceAssistant events={visibleEvents} todos={todos} geminiKey={geminiKey} geminiModel={geminiModel} onClose={()=>setShowVoice(false)} onProposeEvent={ev=>{setShowVoice(false);const p=ev.date.split("-");setSel(new Date(+p[0],+p[1]-1,+p[2]));setModal({...ev,_draft:true});}} onAddTodo={onAddTodo} onAddGrocery={onAddGrocery} onFindRecipe={q=>{setShowVoice(false);setRecipeUI({query:q});}} recipes={recipes} onOpenCookbook={name=>{setShowVoice(false);openCookbook(name);}}/>}
       {recipeUI&&<RecipeFinder initialQuery={recipeUI.query} initialRecipe={recipeUI.recipe} recipes={recipes} setRecipes={setRecipes} setGrocery={setGrocery} meals={meals} setMeals={setMeals} geminiKey={geminiKey} geminiModel={geminiModel} onClose={()=>setRecipeUI(null)}/>}
+      {cookbook&&<Cookbook initialOpen={cookbook.openId} initialQuery={cookbook.query} recipes={recipes} setRecipes={setRecipes} setGrocery={setGrocery} meals={meals} setMeals={setMeals} geminiKey={geminiKey} geminiModel={geminiModel} onClose={()=>setCookbook(null)} onFindRecipe={()=>{setCookbook(null);setRecipeUI({query:""});}}/>}
     </div>
   </ThemeCtx.Provider></MembersCtx.Provider>;
 }

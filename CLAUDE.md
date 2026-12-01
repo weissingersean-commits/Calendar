@@ -48,6 +48,8 @@ Defined in `CATS` object: personal (blue), work (yellow), health (green), social
 - `hl4_todos` — array of task objects
 - `hl4_grocery` — array of grocery items
 - `hl4_meals` — object keyed by day-of-week (0-6)
+- `hl4_recipes` — the 📖 Cookbook: `{id,name,ingredients[],steps[],category,servings,totalTime,from,notes,source,fav,createdAt}` (older entries may only have `id,name,ingredients`). Filled by photo scan (Gemini vision), manual entry, or saving from the web recipe finder
+- `hl4_voiceEngine` — per-device voice input method ("native" | "record"); device setting, not synced
 - `hl4_feeds` — array of calendar feed configs
 - `hl4_loc` — weather location {name, lat, lon}
 - `hl4_theme` — "dark" or "light"
