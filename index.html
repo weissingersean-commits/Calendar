@@ -199,7 +199,7 @@ function nextRecurrence(date,rule,original){const freq=rule.FREQ;const interval=
 }
 function setWeekday(date,weekday){const next=new Date(date);const diff=weekday-next.getDay();next.setDate(next.getDate()+((diff>=0?diff:diff+7)));return next;}
 // Bump on each deploy — shown in Settings so we can tell which build a device is running
-const APP_VERSION="2026.11.30c";
+const APP_VERSION="2026.11.30d";
 // Drops the service worker + its cached files (not localStorage data) and reloads fresh from the network
 async function forceUpdate(){
   try{if(navigator.serviceWorker){const regs=await navigator.serviceWorker.getRegistrations();await Promise.all(regs.map(r=>r.unregister()));}
@@ -1521,8 +1521,9 @@ async function geminiText(body,geminiKey,model){
   const c=data.candidates?.[0];
   return(c?.content?.parts||[]).map(p=>p.text||"").join("");
 }
-async function searchRecipes(query,geminiKey,model){
-  const prompt=`Use Google Search to find 3 well-reviewed recipes for: "${query}" from different recipe websites. For each, give the ingredient list with quantities and rewrite the method IN YOUR OWN WORDS as short kitchen steps (one action each, max ~20 words, no numbering). Do not copy text verbatim. Reply with ONLY JSON, no markdown fences:\n{"recipes":[{"title":"...","source":"website name","servings":"4","totalTime":"45 min","ingredients":["..."],"steps":["..."]}]}`;
+async function searchRecipes(query,geminiKey,model,exclude=[]){
+  const skip=exclude.length?` Do NOT include any of these, which were already shown: ${exclude.join("; ")}.`:"";
+  const prompt=`Use Google Search to find 3 well-reviewed recipes for: "${query}" from different recipe websites.${skip} For each, give the ingredient list with quantities and rewrite the method IN YOUR OWN WORDS as short kitchen steps (one action each, max ~20 words, no numbering). Do not copy text verbatim. Reply with ONLY JSON, no markdown fences:\n{"recipes":[{"title":"...","source":"website name","servings":"4","totalTime":"45 min","ingredients":["..."],"steps":["..."]}]}`;
   for(let attempt=0;attempt<2;attempt++){
     const text=await geminiText({contents:[{role:"user",parts:[{text:prompt}]}],tools:[{google_search:{}}],generationConfig:{temperature:attempt?0.7:0.4,maxOutputTokens:6000}},geminiKey,model);
     const a=text.indexOf("{"),b=text.lastIndexOf("}");
@@ -1546,15 +1547,26 @@ function RecipeFinder({initialQuery,initialRecipe,recipes,setRecipes,setGrocery,
   const[error,setError]=useState("");
   const[results,setResults]=useState([]);
   const[open,setOpen]=useState(initialRecipe||null);
-  const[listening,setListening]=useState(false);
-  const recogRef=useRef(null);
+  const[lastQ,setLastQ]=useState("");
+  const[more,setMore]=useState(null); // null | "loading" | message
   const noAI=!geminiKey&&!GEMINI_PROXY;
   const runSearch=async q=>{
     q=(q||"").trim();if(!q||noAI)return;
-    setQuery(q);setStatus("loading");setError("");setResults([]);setOpen(null);
+    setQuery(q);setLastQ(q);setStatus("loading");setError("");setResults([]);setOpen(null);setMore(null);
     try{const list=await searchRecipes(q,geminiKey,geminiModel);setResults(list);setStatus("idle");}
     catch(e){setError(e.message||"Search failed.");setStatus("error");}
   };
+  const loadMore=async()=>{
+    setMore("loading");
+    const key=r=>`${r.title} ${r.source}`.toLowerCase();
+    try{
+      const list=await searchRecipes(lastQ,geminiKey,geminiModel,results.map(r=>`${r.title} (${r.source})`));
+      const seen=new Set(results.map(key)),fresh=list.filter(r=>!seen.has(key(r)));
+      setResults(prev=>[...prev,...fresh]);setMore(fresh.length?null:"No more new recipes found — try different words.");
+    }catch(e){setMore(e.message||"Couldn't load more.");}
+  };
+  const[listening,setListening]=useState(false);
+  const recogRef=useRef(null);
   useEffect(()=>{if(initialQuery&&!initialRecipe)runSearch(initialQuery);return()=>{recogRef.current?.cancel();window.speechSynthesis.cancel();};},[]);
   const dictate=()=>{
     if(listening){recogRef.current?.stop();return;}
@@ -1574,7 +1586,7 @@ function RecipeFinder({initialQuery,initialRecipe,recipes,setRecipes,setGrocery,
       {noAI&&<div style={{padding:"12px 16px",borderRadius:10,background:t.dangerDim,color:t.danger,fontSize:12,marginBottom:16,lineHeight:1.6}}>Recipe search uses Gemini. Add a key in <b>Settings ⚙ → AI Assistant</b>.</div>}
       <div style={{display:"flex",gap:8,marginBottom:14}}>
         <input style={{...s.inp,marginBottom:0,flex:1,fontSize:15}} placeholder="What do you want to make?" value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>e.key==="Enter"&&runSearch(query)} disabled={status==="loading"}/>
-        {<button onClick={dictate} disabled={status==="loading"||noAI} title="Say what you want to make" style={{width:46,borderRadius:10,border:"none",background:listening?"rgba(239,68,68,0.15)":t.acDim,color:listening?"#EF4444":t.accent,fontSize:20,cursor:"pointer",flexShrink:0}}>🎤</button>}
+        <button onClick={dictate} disabled={status==="loading"||noAI} title="Say what you want to make" style={{width:46,borderRadius:10,border:"none",background:listening?"rgba(239,68,68,0.15)":t.acDim,color:listening?"#EF4444":t.accent,fontSize:20,cursor:"pointer",flexShrink:0}}>🎤</button>
         <button onClick={()=>runSearch(query)} disabled={!query.trim()||status==="loading"||noAI} style={{padding:"0 18px",borderRadius:10,border:"none",background:t.accent,color:t.acText,fontSize:13,fontWeight:700,cursor:"pointer",fontFamily:FF,flexShrink:0}}>Search</button>
       </div>
       {listening&&<div style={{fontSize:12,color:"#EF4444",fontWeight:600,marginBottom:12}}>Listening…</div>}
@@ -1585,6 +1597,8 @@ function RecipeFinder({initialQuery,initialRecipe,recipes,setRecipes,setGrocery,
         <div style={{fontSize:12,color:t.sub}}>{[r.source,r.totalTime,r.servings&&`serves ${r.servings}`].filter(Boolean).join(" · ")}</div>
         <div style={{fontSize:11,color:t.dim,marginTop:4}}>{r.ingredients.length} ingredients · {r.steps.length} steps</div>
       </button>)}
+      {status==="idle"&&results.length>0&&<button onClick={loadMore} disabled={more==="loading"} style={{width:"100%",padding:"12px 0",borderRadius:10,border:`1px dashed ${t.accent}`,background:"transparent",color:t.accent,fontSize:13,fontWeight:700,cursor:more==="loading"?"default":"pointer",fontFamily:FF}}>{more==="loading"?"🔎 Finding more…":"＋ More recipes"}</button>}
+      {more&&more!=="loading"&&<div style={{fontSize:12,color:t.dim,marginTop:8,textAlign:"center"}}>{more}</div>}
       {status==="idle"&&!results.length&&!noAI&&<div style={{fontSize:12,color:t.dim,lineHeight:1.7}}>Try “chicken tikka masala”, “quick vegetarian chili”, or “something with ground beef and rice”. You can also ask from the 🎤 Ask button.</div>}
     </>}
   </div></div>;
@@ -1919,56 +1933,6 @@ function SettingsPanel({ssDelay,setSsDelay,theme,setTheme,weekStart,setWeekStart
   </div>;
 }
 
-// ═════════════════ SEARCH ════════════════════════════════════════════
-function SearchModal({events,onSelect,onClose}){
-  const t=useT(),s=useS(),inputRef=useRef(null);const members=useM();
-  const[q,setQ]=useState("");
-  const[catFilter,setCatFilter]=useState(null);
-  useEffect(()=>{inputRef.current?.focus();},[]);
-  const results=useMemo(()=>{
-    const lq=q.toLowerCase().trim();
-    return events
-      .filter(ev=>{
-        if(catFilter&&ev.category!==catFilter)return false;
-        if(!lq)return!!catFilter;
-        return ev.title.toLowerCase().includes(lq)||(ev.location||"").toLowerCase().includes(lq)||(ev.notes||"").toLowerCase().includes(lq);
-      })
-      .sort((a,b)=>a.date.localeCompare(b.date)||a.hour-b.hour)
-      .slice(0,30);
-  },[q,catFilter,events]);
-  const empty=!q.trim()&&!catFilter;
-  return<div style={s.overlay} onClick={onClose}><div style={{...s.modal,width:500}} onClick={e=>e.stopPropagation()}>
-    <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:12}}>
-      <span style={{fontSize:16,color:t.dim}}>🔍</span>
-      <input ref={inputRef} style={{...s.inp,marginBottom:0,flex:1,fontSize:15}} placeholder="Search title, location, notes..." value={q} onChange={e=>setQ(e.target.value)}/>
-      <button onClick={onClose} style={{background:"none",border:"none",color:t.dim,fontSize:22,cursor:"pointer",padding:"0 4px",lineHeight:1}}>×</button>
-    </div>
-    <div style={{display:"flex",gap:5,flexWrap:"wrap",marginBottom:12}}>
-      {Object.entries(CATS).map(([cat,col])=><button key={cat} onClick={()=>setCatFilter(catFilter===cat?null:cat)} style={{padding:"3px 10px",borderRadius:12,border:`1px solid ${catFilter===cat?col.bg:t.bdr}`,background:catFilter===cat?col.bg+"33":"transparent",color:catFilter===cat?col.bg:t.sub,fontSize:10,fontWeight:catFilter===cat?700:400,cursor:"pointer",fontFamily:FF,textTransform:"capitalize"}}>{cat}</button>)}
-    </div>
-    {empty&&<div style={{textAlign:"center",padding:"24px 0",color:t.dim,fontSize:13}}>Type to search, or tap a category above</div>}
-    {!empty&&results.length===0&&<div style={{textAlign:"center",padding:"24px 0",color:t.dim,fontSize:13}}>No events found</div>}
-    <div style={{maxHeight:360,overflow:"auto"}}>
-      {results.map(ev=>{
-        const d=new Date(ev.date+"T12:00:00");
-        const col=CATS[ev.category];
-        return<div key={ev.id} onClick={()=>onSelect(ev)} style={{display:"flex",alignItems:"center",gap:12,padding:"10px 8px",borderRadius:10,cursor:"pointer",marginBottom:2,transition:"background 0.1s"}} onMouseEnter={e=>e.currentTarget.style.background=t.cardH} onMouseLeave={e=>e.currentTarget.style.background="transparent"}>
-          <div style={{width:4,height:38,borderRadius:2,background:evColor(ev,members),flexShrink:0}}/>
-          <div style={{flex:1,minWidth:0}}>
-            <div style={{fontSize:13,fontWeight:600,color:t.text,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{ev.title}</div>
-            <div style={{fontSize:11,color:t.dim,fontFamily:FM,marginTop:2}}>
-              {DAYS[d.getDay()]} {MO[d.getMonth()]} {d.getDate()}, {d.getFullYear()} · {ev.duration===24&&ev.hour===0?"All day":fmtT(ev.hour,ev.minute||0)}
-              {ev.location&&` · 📍${ev.location}`}
-            </div>
-            {ev.notes&&<div style={{fontSize:10,color:t.dim,marginTop:1,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>📝 {ev.notes}</div>}
-          </div>
-          <div style={{fontSize:10,textTransform:"capitalize",flexShrink:0,padding:"3px 8px",borderRadius:10,background:col?col.bg+"22":t.card,color:col?col.bg:t.dim}}>{ev.category}</div>
-        </div>;
-      })}
-    </div>
-  </div></div>;
-}
-
 // ═════════════════ TODAY PANEL ══════════════════════════════════════
 function TodayPanel({events,todos,setTodos,members,rewards,setRewards,homework,onAddToday}){
   const t=useT();
@@ -2231,7 +2195,7 @@ function Homelight(){
   const[grocery,setGrocery]=useP("grocery",[]);
   const[meals,setMeals]=useP("meals",{});
   const[loc,setLoc]=useP("loc",null),[wx,setWx]=useState(null);
-  const[modal,setModal]=useState(null),[showSS,setShowSS]=useState(false),[showSearch,setShowSearch]=useState(false),[addHour,setAddHour]=useState(9);
+  const[modal,setModal]=useState(null),[showSS,setShowSS]=useState(false),[addHour,setAddHour]=useState(9);
   const[sideTab,setSideTab]=useState("today"),[panel,setPanel]=useState("main");
   const[time,setTime]=useState(new Date()),[ssDelay,setSsDelay]=useP("ssDelay",0);
   const[feeds,setFeeds]=useP("feeds",[]),[syncStatus,setSyncStatus]=useState(null);
@@ -2294,7 +2258,10 @@ function Homelight(){
   useEffect(()=>{const i=setInterval(()=>setTime(new Date()),15000);return()=>clearInterval(i);},[]);
   useEffect(()=>{setIsStandalone(window.matchMedia("(display-mode: standalone)").matches||window.navigator.standalone===true);const handler=e=>{e.preventDefault();setDeferredPrompt(e);setInstallStatus(null);};window.addEventListener("beforeinstallprompt",handler);const installed=()=>setInstallStatus("installed");window.addEventListener("appinstalled",installed);return()=>{window.removeEventListener("beforeinstallprompt",handler);window.removeEventListener("appinstalled",installed);};},[]);
   useEffect(()=>{if(!ssDelay)return;const h=()=>{lastAct.current=Date.now();};window.addEventListener("mousemove",h);window.addEventListener("touchstart",h);window.addEventListener("keydown",h);const ck=setInterval(()=>{if(Date.now()-lastAct.current>ssDelay*60000&&!showSS)setShowSS(true);},10000);return()=>{window.removeEventListener("mousemove",h);window.removeEventListener("touchstart",h);window.removeEventListener("keydown",h);clearInterval(ck);};},[ssDelay,showSS]);
-  useEffect(()=>{if(!("wakeLock" in navigator))return;let lock=null;const acquire=async()=>{try{lock=await navigator.wakeLock.request("screen");}catch(e){}};acquire();const onVis=()=>{if(document.visibilityState==="visible")acquire();};document.addEventListener("visibilitychange",onVis);return()=>{document.removeEventListener("visibilitychange",onVis);lock?.release();};},[]);
+  // Hold the screen awake — except while the night sleep screen is showing, so Android's own
+  // screen timeout can switch the display off (a web app can't turn the screen off directly).
+  const holdAwake=!(showSS&&ssSleepEnabled&&inSleepWindow(time,ssSleepTime,ssWakeTime));
+  useEffect(()=>{if(!("wakeLock" in navigator)||!holdAwake)return;let lock=null,done=false;const acquire=async()=>{try{const l=await navigator.wakeLock.request("screen");if(done)l.release();else lock=l;}catch(e){}};acquire();const onVis=()=>{if(document.visibilityState==="visible")acquire();};document.addEventListener("visibilitychange",onVis);return()=>{done=true;document.removeEventListener("visibilitychange",onVis);lock?.release();};},[holdAwake]);
 
   const syncFeed=useCallback(async feed=>{try{const url=normalizeFeedUrl(feed.url);const text=await fetchWithCorsFallback(url);const parsed=parseICS(text,feed.id,feed.color);setEvents(prev=>[...prev.filter(e=>e.feedId!==feed.id),...parsed]);setFeeds(prev=>prev.map(f=>f.id===feed.id?{...f,url, lastSync:Date.now(),count:parsed.length,error:null}:f));return true;}catch(err){const message=err?.message||"Failed to load feed";setFeeds(prev=>prev.map(f=>f.id===feed.id?{...f,count:0,error:message}:f));return false;}},[setEvents,setFeeds]);
   const syncAll=useCallback(async(feedToSync)=>{setSyncStatus("loading");
@@ -2368,7 +2335,6 @@ function Homelight(){
           {deferredPrompt && <button onClick={async()=>{deferredPrompt.prompt();const choice=await deferredPrompt.userChoice;setInstallStatus(choice.outcome);setDeferredPrompt(null);}} style={{padding:"6px 14px",borderRadius:22,border:"none",background:t.success,color:t.acText,fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:FF}}>Install</button>}
           {installStatus && <span style={{fontSize:12,color:t.success,whiteSpace:"nowrap"}}>{installStatus==="installed"?"App installed!":"Install prompt shown"}</span>}
           <button onClick={()=>window.print()} title="Print calendar" style={{padding:"6px 10px",borderRadius:22,border:`1px solid ${t.bdr}`,background:"transparent",color:t.sub,fontSize:12,fontWeight:600,cursor:"pointer",fontFamily:FF}}>🖨</button>
-          <button onClick={()=>setShowSearch(true)} style={{padding:"6px 14px",borderRadius:22,border:`1px solid ${t.bdr}`,background:"transparent",color:t.sub,fontSize:12,fontWeight:600,cursor:"pointer",fontFamily:FF}}>🔍 Search</button>
           <button onClick={()=>setShowVoice(true)} title="AI Assistant" style={{padding:"6px 14px",borderRadius:22,border:`1px solid ${t.bdr}`,background:(geminiKey||GEMINI_PROXY)?t.acDim:"transparent",color:(geminiKey||GEMINI_PROXY)?t.accent:t.dim,fontSize:12,fontWeight:600,cursor:"pointer",fontFamily:FF}}>🎤 Ask</button>
           <button onClick={()=>setModal("add")} style={{padding:"6px 18px",borderRadius:22,border:"none",background:t.accent,color:t.acText,fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:FF}}>+ Event</button>
           <button onClick={()=>setSidebarOpen(o=>!o)} title={sidebarOpen?"Hide sidebar":"Show sidebar"} style={{background:"none",border:`1px solid ${t.bdr}`,color:t.dim,cursor:"pointer",fontSize:13,padding:"6px 10px",borderRadius:8,fontFamily:FM,minHeight:44}}>{sidebarOpen?"▶":"◀"}</button>
@@ -2437,7 +2403,6 @@ function Homelight(){
       </div>
       {modal&&<EventModal event={modal==="add"?null:modal} sel={sel} defaultHour={addHour} onClose={()=>{editOneRef.current=null;setModal(null);}} onSave={ev=>{if(editOneRef.current){const{masterId,date}=editOneRef.current;const master=events.find(e=>e.id===masterId);if(master)saveEvent({...master,exdates:[...(master.exdates||[]),date]});editOneRef.current=null;}saveEvent(ev);}} onDelete={deleteEvent}/>}
       {recurChoice&&<div style={{position:"fixed",inset:0,zIndex:60,background:"rgba(0,0,0,0.6)",backdropFilter:"blur(14px)",display:"flex",alignItems:"center",justifyContent:"center"}} onClick={()=>setRecurChoice(null)}><div style={{background:t.card,borderRadius:20,padding:28,width:"min(400px,90vw)",border:`1px solid ${t.bdr}`}} onClick={e=>e.stopPropagation()}><div style={{fontSize:18,fontWeight:700,color:t.text,marginBottom:6}}>Recurring Event</div><div style={{fontSize:13,color:t.sub,marginBottom:22}}>"{recurChoice.title}" · {recurChoice.date}</div><div style={{display:"flex",gap:8}}><button style={{flex:1,padding:"11px 0",borderRadius:10,border:`1px solid ${t.bdr}`,background:"transparent",color:t.sub,fontSize:13,fontWeight:500,cursor:"pointer",fontFamily:FF}} onClick={()=>setRecurChoice(null)}>Cancel</button><button style={{flex:1,padding:"11px 0",borderRadius:10,border:`1px solid ${t.bdr}`,background:"transparent",color:t.text,fontSize:13,fontWeight:600,cursor:"pointer",fontFamily:FF}} onClick={()=>{const master=events.find(e=>e.id===recurChoice._masterId);if(master){setSel(new Date(master.date+"T12:00:00"));setModal(master);}setRecurChoice(null);}}>All Events</button><button style={{flex:1,padding:"11px 0",borderRadius:10,border:"none",background:t.accent,color:t.acText,fontSize:13,fontWeight:700,cursor:"pointer",fontFamily:FF}} onClick={()=>{editOneRef.current={masterId:recurChoice._masterId,date:recurChoice.date};setSel(new Date(recurChoice.date+"T12:00:00"));setModal({...recurChoice,id:mkId(),_masterId:undefined,repeat:null});setRecurChoice(null);}}>Just This One</button></div></div></div>}
-      {showSearch&&<SearchModal events={visibleEvents} onSelect={ev=>{setSel(new Date(ev.date+"T12:00:00"));setView("day");setShowSearch(false);}} onClose={()=>setShowSearch(false)}/>}
       {showVoice&&<VoiceAssistant events={visibleEvents} todos={todos} geminiKey={geminiKey} geminiModel={geminiModel} onClose={()=>setShowVoice(false)} onProposeEvent={ev=>{setShowVoice(false);const p=ev.date.split("-");setSel(new Date(+p[0],+p[1]-1,+p[2]));setModal({...ev,_draft:true});}} onAddTodo={onAddTodo} onAddGrocery={onAddGrocery} onFindRecipe={q=>{setShowVoice(false);setRecipeUI({query:q});}}/>}
       {recipeUI&&<RecipeFinder initialQuery={recipeUI.query} initialRecipe={recipeUI.recipe} recipes={recipes} setRecipes={setRecipes} setGrocery={setGrocery} meals={meals} setMeals={setMeals} geminiKey={geminiKey} geminiModel={geminiModel} onClose={()=>setRecipeUI(null)}/>}
     </div>
