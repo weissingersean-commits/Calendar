@@ -199,7 +199,7 @@ function nextRecurrence(date,rule,original){const freq=rule.FREQ;const interval=
 }
 function setWeekday(date,weekday){const next=new Date(date);const diff=weekday-next.getDay();next.setDate(next.getDate()+((diff>=0?diff:diff+7)));return next;}
 // Bump on each deploy — shown in Settings so we can tell which build a device is running
-const APP_VERSION="2026.11.30b";
+const APP_VERSION="2026.11.30c";
 // Drops the service worker + its cached files (not localStorage data) and reloads fresh from the network
 async function forceUpdate(){
   try{if(navigator.serviceWorker){const regs=await navigator.serviceWorker.getRegistrations();await Promise.all(regs.map(r=>r.unregister()));}
@@ -1303,6 +1303,101 @@ function Screensaver({onTap,wx,loc,forecast,customPhotos,ssCollections,ssSleepEn
   </div>;
 }
 
+// ═════════════════ VOICE INPUT ═══════════════════════════════════════
+// listenOnce() hears one spoken command. It tries the browser's speech recognition
+// first; if that fails (Android WebView / Fully Kiosk has none that works) it records
+// a short WAV clip and has Gemini transcribe it. The working method is remembered per
+// device in localStorage (hl4_voiceEngine — a device setting, so not in SYNC_KEYS).
+const VOICE_ENGINE_KEY="hl4_voiceEngine";
+const hasNativeSR=()=>!!(window.SpeechRecognition||window.webkitSpeechRecognition);
+function getVoiceEngine(){try{const v=localStorage.getItem(VOICE_ENGINE_KEY);if(v==="native"||v==="record")return v;}catch(e){}return hasNativeSR()?"native":"record";}
+function setVoiceEngine(v){try{localStorage.setItem(VOICE_ENGINE_KEY,v);}catch(e){}}
+function micErrorText(e){
+  const n=e?.name||"";
+  if(n==="NotAllowedError"||n==="SecurityError"||n==="PermissionDeniedError")return"Microphone access is blocked. In Fully Kiosk: Settings → Web Content Settings → turn on microphone access, and allow Fully's microphone permission in Android settings.";
+  if(n==="NotFoundError")return"No microphone found on this device.";
+  if(e?.message==="NO_MIC_API")return"This browser can't record audio — type your request instead.";
+  return e?.message||"Voice input failed — try again or type instead.";
+}
+function encodeWav(chunks,inRate,outRate=16000){
+  const len=chunks.reduce((n,c)=>n+c.length,0),all=new Float32Array(len);let o=0;chunks.forEach(c=>{all.set(c,o);o+=c.length;});
+  const ratio=inRate/outRate,n=Math.floor(len/ratio),buf=new ArrayBuffer(44+n*2),v=new DataView(buf);
+  const w=(p,s)=>{for(let i=0;i<s.length;i++)v.setUint8(p+i,s.charCodeAt(i));};
+  w(0,"RIFF");v.setUint32(4,36+n*2,true);w(8,"WAVE");w(12,"fmt ");v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
+  v.setUint32(24,outRate,true);v.setUint32(28,outRate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,"data");v.setUint32(40,n*2,true);
+  for(let i=0;i<n;i++){const a=Math.floor(i*ratio),b=Math.min(len,Math.floor((i+1)*ratio));let s=0;for(let j=a;j<b;j++)s+=all[j];s=Math.max(-1,Math.min(1,s/Math.max(1,b-a)));v.setInt16(44+i*2,s<0?s*0x8000:s*0x7FFF,true);}
+  return new Blob([buf],{type:"audio/wav"});
+}
+// Records until the speaker pauses (~1.5 s), 15 s max, or stop() is called. Resolves to a WAV Blob, or null if nothing was said.
+function recordUtterance({silenceMs=1500,maxMs=15000}={}){
+  let stopFn=null,stopped=false;
+  const stop=()=>{stopped=true;stopFn&&stopFn();};
+  const promise=(async()=>{
+    if(!navigator.mediaDevices?.getUserMedia)throw new Error("NO_MIC_API");
+    const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
+    const ctx=new(window.AudioContext||window.webkitAudioContext)();
+    const src=ctx.createMediaStreamSource(stream),proc=ctx.createScriptProcessor(4096,1,1);
+    const chunks=[],t0=Date.now();let heard=false,lastLoud=t0;
+    await new Promise(resolve=>{
+      let done=false;stopFn=()=>{if(!done){done=true;resolve();}};
+      if(stopped)return stopFn();
+      proc.onaudioprocess=e=>{
+        const d=e.inputBuffer.getChannelData(0);chunks.push(new Float32Array(d));
+        let s=0;for(let i=0;i<d.length;i++)s+=d[i]*d[i];
+        const now=Date.now();if(Math.sqrt(s/d.length)>0.02){heard=true;lastLoud=now;}
+        if((heard&&now-lastLoud>silenceMs)||now-t0>maxMs||(!heard&&now-t0>8000))stopFn();
+      };
+      src.connect(proc);proc.connect(ctx.destination);
+    });
+    try{proc.disconnect();src.disconnect();}catch(e){}
+    stream.getTracks().forEach(t=>t.stop());
+    const rate=ctx.sampleRate;ctx.close().catch(()=>{});
+    if(!chunks.length||(!heard&&!stopped))return null;
+    return encodeWav(chunks,rate);
+  })();
+  return{promise,stop};
+}
+async function transcribeAudio(blob,geminiKey,model){
+  const b64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(",")[1]);r.onerror=rej;r.readAsDataURL(blob);});
+  const text=await geminiText({contents:[{role:"user",parts:[{inline_data:{mime_type:"audio/wav",data:b64}},{text:"Transcribe this speech exactly as spoken, in English. Reply with only the transcript. If there is no speech, reply with nothing."}]}],generationConfig:{temperature:0,maxOutputTokens:300}},geminiKey,model);
+  return text.trim();
+}
+// Returns {promise, stop, cancel}. promise resolves to the transcript ("" if nothing heard).
+// onPhase gets "listening" then (record mode only) "transcribing"; onInterim gets live text (native mode only).
+function listenOnce({geminiKey,geminiModel,onInterim,onPhase}){
+  let stopper=()=>{},cancelled=false;
+  const viaNative=()=>new Promise((resolve,reject)=>{
+    const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+    const r=new SR();r.lang="en-US";r.interimResults=true;r.continuous=true;r.maxAlternatives=1;
+    let acc="",started=false,audio=false,failed=null,silence=null;
+    r.onaudiostart=()=>{audio=true;};
+    stopper=()=>{try{r.stop();}catch(e){}};
+    const watchdog=setTimeout(()=>{if(!started){failed="did not start";try{r.abort();}catch(e){}}},2500);
+    r.onstart=()=>{started=true;onPhase&&onPhase("listening");};
+    r.onresult=e=>{acc="";for(let i=0;i<e.results.length;i++)acc+=e.results[i][0].transcript+(e.results[i].isFinal?" ":"");onInterim&&onInterim(acc.trim());clearTimeout(silence);if(e.results[e.results.length-1].isFinal)silence=setTimeout(()=>{try{r.stop();}catch(x){}},1500);};
+    r.onerror=e=>{if(e.error!=="no-speech"&&e.error!=="aborted")failed=e.error||"error";};
+    // No audio capture at all means this recognizer is a dud (seen in Android WebView) — treat as failure.
+    r.onend=()=>{clearTimeout(watchdog);clearTimeout(silence);if((failed||!audio)&&!acc.trim())reject(new Error(failed||"no audio"));else resolve(acc.trim());};
+    try{r.start();}catch(e){clearTimeout(watchdog);reject(e);}
+  });
+  const viaRecording=async()=>{
+    onPhase&&onPhase("listening");
+    const rec=recordUtterance();stopper=rec.stop;
+    const wav=await rec.promise;
+    if(!wav||cancelled)return"";
+    onPhase&&onPhase("transcribing");
+    return transcribeAudio(wav,geminiKey,geminiModel);
+  };
+  const promise=(async()=>{
+    if(getVoiceEngine()==="native"&&hasNativeSR()){
+      try{const tx=await viaNative();if(tx)setVoiceEngine("native");return tx;}
+      catch(e){if(cancelled)return"";setVoiceEngine("record");}
+    }
+    return viaRecording();
+  })();
+  return{promise,stop:()=>stopper(),cancel:()=>{cancelled=true;stopper();}};
+}
+
 // ═════════════════ VOICE ASSISTANT ══════════════════════════════════
 function VoiceAssistant({events,todos,geminiKey,geminiModel,onClose,onProposeEvent,onAddTodo,onAddGrocery,onFindRecipe}){
   const t=useT(),s=useS();
@@ -1377,28 +1472,19 @@ function VoiceAssistant({events,todos,geminiKey,geminiModel,onClose,onProposeEve
     }
   };
   const startListening=()=>{
-    const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-    if(!SR){setResponse("Voice input isn't supported in this browser. Please type instead.");return;}
     window.speechSynthesis.cancel();
-    const recog=new SR();
-    recog.lang="en-US";recog.interimResults=true;recog.continuous=true;recog.maxAlternatives=1;
-    recognitionRef.current=recog;
-    setPhase("listening");setTranscript("");setResponse("");
-    let silenceTimer=null,accumulated="";
-    recog.onresult=e=>{
-      accumulated="";
-      for(let i=0;i<e.results.length;i++)accumulated+=e.results[i][0].transcript+(e.results[i].isFinal?" ":"");
-      setTranscript(accumulated.trim());
-      clearTimeout(silenceTimer);
-      if(e.results[e.results.length-1].isFinal)silenceTimer=setTimeout(()=>recog.stop(),1500);
-    };
-    recog.onerror=()=>setPhase("idle");
-    recog.onend=()=>{const tx=accumulated.trim();if(tx)callGemini(tx);else setPhase("idle");};
-    recog.start();
+    setPhase("listening");setTranscript("");setResponse("");setHasError(false);
+    const l=listenOnce({geminiKey,geminiModel,onInterim:setTranscript,onPhase:p=>setPhase(p==="transcribing"?"processing":p)});
+    recognitionRef.current=l;
+    l.promise.then(tx=>{
+      if(recognitionRef.current!==l)return;
+      if(tx){setTranscript(tx);callGemini(tx);}
+      else{setPhase("idle");setResponse("Didn't catch that — tap the mic and try again.");}
+    }).catch(e=>{if(recognitionRef.current!==l)return;setPhase("idle");setResponse(micErrorText(e));});
   };
   const stopListening=()=>{recognitionRef.current?.stop();};
   const sendText=()=>{if(!textInput.trim())return;const m=textInput.trim();setTextInput("");setTranscript(m);setResponse("");callGemini(m);};
-  useEffect(()=>()=>{recognitionRef.current?.stop();window.speechSynthesis.cancel();},[]);
+  useEffect(()=>()=>{recognitionRef.current?.cancel();window.speechSynthesis.cancel();},[]);
   const phaseColor={idle:t.dim,listening:"#EF4444",processing:t.accent,speaking:"#10B981"}[phase];
   const phaseLabel={idle:"Tap mic to speak",listening:"Listening…",processing:"Thinking…",speaking:"Speaking…"}[phase];
   return<div style={s.overlay} onClick={onClose}><div style={{...s.modal,width:480}} onClick={e=>e.stopPropagation()}>
@@ -1469,16 +1555,14 @@ function RecipeFinder({initialQuery,initialRecipe,recipes,setRecipes,setGrocery,
     try{const list=await searchRecipes(q,geminiKey,geminiModel);setResults(list);setStatus("idle");}
     catch(e){setError(e.message||"Search failed.");setStatus("error");}
   };
-  useEffect(()=>{if(initialQuery&&!initialRecipe)runSearch(initialQuery);return()=>{recogRef.current?.abort?.();window.speechSynthesis.cancel();};},[]);
+  useEffect(()=>{if(initialQuery&&!initialRecipe)runSearch(initialQuery);return()=>{recogRef.current?.cancel();window.speechSynthesis.cancel();};},[]);
   const dictate=()=>{
-    const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR)return;
     if(listening){recogRef.current?.stop();return;}
-    const r=new SR();r.lang="en-US";r.interimResults=true;recogRef.current=r;setListening(true);
-    let heard="";
-    r.onresult=e=>{let tx="";for(let i=0;i<e.results.length;i++)tx+=e.results[i][0].transcript;heard=tx;setQuery(tx);};
-    r.onerror=()=>setListening(false);
-    r.onend=()=>{setListening(false);if(heard.trim())runSearch(heard);};
-    r.start();
+    setListening(true);setError("");if(status==="error")setStatus("idle");
+    const l=listenOnce({geminiKey,geminiModel,onInterim:setQuery});
+    recogRef.current=l;
+    l.promise.then(tx=>{setListening(false);if(tx){setQuery(tx);runSearch(tx);}})
+      .catch(e=>{setListening(false);setError(micErrorText(e));setStatus("error");});
   };
   return<div style={s.overlay} onClick={onClose}><div style={{...s.modal,width:open?760:520,maxWidth:"96vw",maxHeight:"94vh",padding:open?22:28}} onClick={e=>e.stopPropagation()}>
     {open?<RecipeView recipe={open} onBack={results.length?()=>setOpen(null):null} onClose={onClose} recipes={recipes} setRecipes={setRecipes} setGrocery={setGrocery} meals={meals} setMeals={setMeals}/>
@@ -1490,7 +1574,7 @@ function RecipeFinder({initialQuery,initialRecipe,recipes,setRecipes,setGrocery,
       {noAI&&<div style={{padding:"12px 16px",borderRadius:10,background:t.dangerDim,color:t.danger,fontSize:12,marginBottom:16,lineHeight:1.6}}>Recipe search uses Gemini. Add a key in <b>Settings ⚙ → AI Assistant</b>.</div>}
       <div style={{display:"flex",gap:8,marginBottom:14}}>
         <input style={{...s.inp,marginBottom:0,flex:1,fontSize:15}} placeholder="What do you want to make?" value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>e.key==="Enter"&&runSearch(query)} disabled={status==="loading"}/>
-        {(window.SpeechRecognition||window.webkitSpeechRecognition)&&<button onClick={dictate} disabled={status==="loading"||noAI} title="Say what you want to make" style={{width:46,borderRadius:10,border:"none",background:listening?"rgba(239,68,68,0.15)":t.acDim,color:listening?"#EF4444":t.accent,fontSize:20,cursor:"pointer",flexShrink:0}}>🎤</button>}
+        {<button onClick={dictate} disabled={status==="loading"||noAI} title="Say what you want to make" style={{width:46,borderRadius:10,border:"none",background:listening?"rgba(239,68,68,0.15)":t.acDim,color:listening?"#EF4444":t.accent,fontSize:20,cursor:"pointer",flexShrink:0}}>🎤</button>}
         <button onClick={()=>runSearch(query)} disabled={!query.trim()||status==="loading"||noAI} style={{padding:"0 18px",borderRadius:10,border:"none",background:t.accent,color:t.acText,fontSize:13,fontWeight:700,cursor:"pointer",fontFamily:FF,flexShrink:0}}>Search</button>
       </div>
       {listening&&<div style={{fontSize:12,color:"#EF4444",fontWeight:600,marginBottom:12}}>Listening…</div>}
