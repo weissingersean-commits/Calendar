@@ -78,6 +78,8 @@ Defined in `CATS` object: personal (blue), work (yellow), health (green), social
 ## Deployment
 GitHub Pages from the `main` branch, root folder. Repo: `weissingersean-commits/Calendar`
 
+The project is worked on from two machines: a work laptop (where it started) and a home desktop. Pull before starting work on either one so they don't drift apart. The desktop has the GitHub CLI (`gh`) logged in; check a deploy with `gh run list --limit 3`.
+
 ## Fonts
 - Display/body: Outfit (Google Fonts)
 - Monospace/clock: JetBrains Mono (Google Fonts)
@@ -89,6 +91,6 @@ GitHub Pages from the `main` branch, root folder. Repo: `weissingersean-commits/
 - Photos stored as base64 in localStorage (size-limited)
 - Calendar feeds that block CORS (Google, iCloud) go through our own Cloudflare Worker `homelight-ical` (source: `workers/ical-proxy.js`, deployed manually via the Cloudflare dashboard). corsproxy.io no longer works for production sites (403).
 - AI features (🎤 Ask voice assistant, meal-plan ingredients, recipe finder) call Gemini through our Cloudflare Worker `homelight-gemini` (`GEMINI_PROXY` in index.html; source: `workers/gemini-proxy.js`, deployed manually via the Cloudflare dashboard; key in worker secret `GEMINI_API_KEY`). It forwards the request body as-is, so Google Search grounding (`tools:[{google_search:{}}]`) works. Default model `gemini-2.5-flash-lite`; `gemini-2.5-flash` is retired. Ask Gemini to paraphrase recipe steps — verbatim requests get blocked with finishReason `RECITATION`.
-- Data lives in localStorage; optional **Cloud Sync** (Settings) mirrors it to Cloudflare D1 via the `homelight-sync` worker (`workers/sync/`, deploy with `npx wrangler@4 login` then `npx wrangler@4 deploy` from that folder; log out afterwards with `npx wrangler@4 logout` — this is a work laptop). Families are identified by a secret code `HL-XXXX-XXXX-XXXX-XXXX` (only its hash is stored). Only keys in `SYNC_KEYS` sync; feed-synced events and feed status fields stay per-device. Daily snapshots are kept 30 days. Any new family-data `useP` key should be added to `SYNC_KEYS`.
+- Data lives in localStorage; optional **Cloud Sync** (Settings) mirrors it to Cloudflare D1 via the `homelight-sync` worker (`workers/sync/`, deploy with `npx wrangler@4 login` then `npx wrangler@4 deploy` from that folder; on the work laptop, log out afterwards with `npx wrangler@4 logout`; on the home desktop staying logged in is fine). Families are identified by a secret code `HL-XXXX-XXXX-XXXX-XXXX` (only its hash is stored). Only keys in `SYNC_KEYS` sync; feed-synced events and feed status fields stay per-device. Daily snapshots are kept 30 days. Any new family-data `useP` key should be added to `SYNC_KEYS`.
 - Bump `APP_VERSION` in index.html on each deploy (shown at the bottom of Settings next to the Force Update button) so we can tell which build a device is running
 - `sw.js` only caches unpkg + Google Fonts + same-origin files; every other API is network-only by default, so new APIs need no SW changes
