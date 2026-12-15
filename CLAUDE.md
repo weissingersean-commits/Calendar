@@ -51,6 +51,8 @@ Defined in `CATS` object: personal (blue), work (yellow), health (green), social
 - `hl4_mealPlan` — dinners from the ✨ weekly planner, keyed by date `{"YYYY-MM-DD": title}`; `applyMealPlan` moves each into `hl4_meals` once it is within the next 7 days
 - `hl4_mealPlanPrefs` — planner settings `{nights, family, busy:[weekday numbers], newIdeas}`; `hl4_mealHistory` — last 6 planned weeks, used to avoid repeats
 - `hl4_recipes` — the 📖 Cookbook: `{id,name,ingredients[],steps[],category,servings,totalTime,from,notes,source,fav,createdAt}` (older entries may only have `id,name,ingredients`). Filled by photo scan (Gemini vision), manual entry, or saving from the web recipe finder
+- `hl4_choresOnCal` — which repeating chores show on the calendar grid: "off" | "weekly" (default) | "all"; a member filter chip always shows that member's chores. Per-device, not synced
+- `hl4_showHolidays` — show the built-in US holidays (computed by `usHolidays(year)`, never stored). Per-device, not synced
 - `hl4_voiceEngine` — per-device voice input method ("native" | "record"); device setting, not synced
 - `hl4_feeds` — array of calendar feed configs
 - `hl4_loc` — weather location {name, lat, lon}
